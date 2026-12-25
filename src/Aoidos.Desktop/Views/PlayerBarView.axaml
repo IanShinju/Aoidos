@@ -180,9 +180,26 @@
                   Spacing="6">
 
         <Button Classes="icon-btn"
+                Classes.active="{Binding IsEqualizerActive}"
+                Width="30"
+                Height="30"
+                Command="{Binding ToggleEqualizerCommand}"
+                ToolTip.Tip="Equalizador e normalização de volume">
+          <PathIcon Data="{StaticResource IconEqualizer}" Width="15" Height="15" />
+        </Button>
+
+        <Button Classes="icon-btn"
+                Width="30"
+                Height="30"
+                Command="{Binding ToggleMiniPlayerCommand}"
+                ToolTip.Tip="Mini-player flutuante">
+          <PathIcon Data="{StaticResource IconMiniPlayer}" Width="15" Height="15" />
+        </Button>
+
+        <Button Classes="icon-btn"
                 Classes.active="{Binding IsLyricsActive}"
-                Width="32"
-                Height="32"
+                Width="30"
+                Height="30"
                 Command="{Binding ToggleLyricsCommand}"
                 ToolTip.Tip="Mostrar / recolher Letras">
           <PathIcon Data="{StaticResource IconLyrics}" Width="15" Height="15" />
@@ -190,8 +207,8 @@
 
         <Button Classes="icon-btn"
                 Classes.active="{Binding IsQueueActive}"
-                Width="32"
-                Height="32"
+                Width="30"
+                Height="30"
                 Command="{Binding ToggleQueueCommand}"
                 ToolTip.Tip="Fila de reprodução">
           <PathIcon Data="{StaticResource IconQueue}" Width="15" Height="15" />

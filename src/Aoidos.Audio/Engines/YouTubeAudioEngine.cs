@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Aoidos.Audio.Dsp;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
 using NAudio.Wave;
@@ -13,6 +14,7 @@ namespace Aoidos.Audio.Engines;
 public sealed class YouTubeAudioEngine : IAudioEngine
 {
     private readonly YtDlpStreamResolver _resolver = new();
+    private readonly HttpClient _directHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
     private readonly MockAudioEngine _mockFallback = new();
     private readonly ConcurrentQueue<string> _preloadQueue = new();
     private readonly SemaphoreSlim _preloadSignal = new(0);
@@ -21,6 +23,8 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
     private CancellationTokenSource? _loadCts;
     private MediaFoundationReader? _reader;
+    private EqualizerSampleProvider? _eqProvider;
+    private EqualizerSettings _eqSettings = new();
     private WaveOutEvent? _waveOut;
     private System.Timers.Timer? _positionTimer;
     private bool _usingMock;
@@ -101,7 +105,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
         foreach (var track in tracks)
         {
-            if (IsOfflineMockTrack(track))
+            if (IsOfflineMockTrack(track) || !string.IsNullOrEmpty(track.LocalFilePath) || !string.IsNullOrEmpty(track.DirectStreamUrl))
                 continue;
 
             if (_resolver.TryGetCachedFile(track.Id) is not null)
@@ -109,6 +113,21 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
             _preloadQueue.Enqueue(track.Id);
             _preloadSignal.Release();
+        }
+    }
+
+    public void ApplyEqualizer(EqualizerSettings settings)
+    {
+        lock (_sync)
+        {
+            _eqSettings = new EqualizerSettings
+            {
+                IsEnabled = settings.IsEnabled,
+                NormalizeVolume = settings.NormalizeVolume,
+                PresetName = settings.PresetName,
+                BandGainsDb = [.. settings.BandGainsDb]
+            };
+            _eqProvider?.UpdateSettings(_eqSettings);
         }
     }
 
@@ -154,8 +173,8 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             _isLoading = true;
         }
 
-        var isCached = _resolver.TryGetCachedFile(track.Id) is not null;
-        if (!isCached)
+        var isInstant = !string.IsNullOrEmpty(track.LocalFilePath) || _resolver.TryGetCachedFile(track.Id) is not null;
+        if (!isInstant)
             StatusChanged?.Invoke("Carregando áudio...");
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, cts.Token);
@@ -282,17 +301,31 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     {
         try
         {
-            var localFile = await _resolver.GetOrDownloadAsync(
-                track.Id,
-                msg => StatusChanged?.Invoke(msg),
-                ct).ConfigureAwait(false);
+            string localFile;
+            if (!string.IsNullOrEmpty(track.LocalFilePath) && File.Exists(track.LocalFilePath))
+            {
+                // 1) Local offline library file (0ms, zero network)
+                localFile = track.LocalFilePath;
+            }
+            else if (!string.IsNullOrEmpty(track.DirectStreamUrl))
+            {
+                // 2) Free/Open direct stream URL (e.g. Audius MP3) -> cached locally
+                localFile = await DownloadDirectStreamToCacheAsync(track.Id, track.DirectStreamUrl, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                // 3) YouTube Music cached / yt-dlp progressive M4A
+                localFile = await _resolver.GetOrDownloadAsync(
+                    track.Id,
+                    msg => StatusChanged?.Invoke(msg),
+                    ct).ConfigureAwait(false);
+            }
 
             if (ct.IsCancellationRequested)
                 return;
 
-            // Open and verify real PCM readability (rejects corrupt / raw DASH files immediately)
             var reader = OpenAndVerifyReader(localFile);
-            if (reader is null)
+            if (reader is null && string.IsNullOrEmpty(track.LocalFilePath) && string.IsNullOrEmpty(track.DirectStreamUrl))
             {
                 _resolver.InvalidateCache(track.Id);
                 localFile = await _resolver.GetOrDownloadAsync(
@@ -300,9 +333,11 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                     msg => StatusChanged?.Invoke(msg),
                     ct).ConfigureAwait(false);
 
-                reader = OpenAndVerifyReader(localFile)
-                         ?? throw new InvalidDataException("Formato de áudio não suportado pelo Windows Media Foundation.");
+                reader = OpenAndVerifyReader(localFile);
             }
+
+            if (reader is null)
+                throw new InvalidDataException("Formato de áudio não suportado pelo Windows Media Foundation.");
 
             if (ct.IsCancellationRequested)
             {
@@ -310,8 +345,14 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 return;
             }
 
+            EqualizerSampleProvider eqProvider;
+            lock (_sync)
+            {
+                eqProvider = new EqualizerSampleProvider(reader.ToSampleProvider(), _eqSettings);
+            }
+
             var waveOut = new WaveOutEvent { DesiredLatency = 140 };
-            waveOut.Init(reader);
+            waveOut.Init(eqProvider);
             waveOut.Volume = _isMuted ? 0f : (float)_volume;
             waveOut.PlaybackStopped += OnWaveOutPlaybackStopped;
 
@@ -328,6 +369,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
                 _manualStop = false;
                 _reader = reader;
+                _eqProvider = eqProvider;
                 _waveOut = waveOut;
                 _isLoading = false;
                 _isPlaying = true;
@@ -348,6 +390,29 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             ClearLoadingWithStatus($"Áudio: {ex.Message}");
             PlaybackStateChanged?.Invoke(false);
         }
+    }
+
+    private async Task<string> DownloadDirectStreamToCacheAsync(string trackId, string url, CancellationToken ct)
+    {
+        var cached = _resolver.TryGetCachedFile(trackId);
+        if (cached is not null)
+            return cached;
+
+        StatusChanged?.Invoke("Baixando faixa livre...");
+        var dest = Path.Combine(_resolver.CacheDirectory, $"{trackId}.mp3");
+        var part = dest + ".part";
+
+        using var resp = await _directHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+
+        await using (var net = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        await using (var fs = File.Create(part))
+        {
+            await net.CopyToAsync(fs, ct).ConfigureAwait(false);
+        }
+
+        File.Move(part, dest, overwrite: true);
+        return dest;
     }
 
     private static MediaFoundationReader? OpenAndVerifyReader(string filePath)
@@ -470,6 +535,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
             oldReader = _reader;
             _reader = null;
+            _eqProvider = null;
         }
 
         try { ctsToCancel?.Cancel(); } catch { }
@@ -548,5 +614,6 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         CancelAndStopCurrent();
         _positionTimer?.Dispose();
         _mockFallback.Dispose();
+        _directHttp.Dispose();
     }
 }

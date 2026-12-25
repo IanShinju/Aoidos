@@ -25,5 +25,6 @@ public interface IAudioEngine : IDisposable
     Task SeekAsync(TimeSpan position, CancellationToken ct = default);
     void SetVolume(double volume);
     void SetMuted(bool muted);
+    void ApplyEqualizer(EqualizerSettings settings);
     void PreloadTracks(IEnumerable<Track> tracks);
 }

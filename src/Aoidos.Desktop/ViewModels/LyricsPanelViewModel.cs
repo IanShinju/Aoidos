@@ -85,6 +85,9 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
     private int _activeLineIndex = -1;
 
     [ObservableProperty]
+    private string? _activeLyricText;
+
+    [ObservableProperty]
     private bool _isAutoScrollPaused;
 
     private bool _isSyncedLyrics = true;
@@ -218,6 +221,7 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
 
             Lines.Clear();
             ActiveLineIndex = -1;
+            ActiveLyricText = null;
             HasLyrics = false;
 
             if (result is null || result.Lines.Count == 0)
@@ -289,6 +293,7 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
             return;
 
         ActiveLineIndex = found;
+        ActiveLyricText = Lines[found].Text;
         for (int i = 0; i < Lines.Count; i++)
         {
             Lines[i].IsActive = i == found;

@@ -157,6 +157,10 @@ public sealed class MockAudioEngine : IAudioEngine
         _isMuted = muted;
     }
 
+    public void ApplyEqualizer(EqualizerSettings settings)
+    {
+    }
+
     public void PreloadTracks(IEnumerable<Track> tracks)
     {
     }

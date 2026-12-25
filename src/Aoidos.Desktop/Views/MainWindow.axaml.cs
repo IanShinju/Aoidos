@@ -1,12 +1,21 @@
+using Aoidos.Desktop.Platform;
 using Aoidos.Desktop.ViewModels;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 
 namespace Aoidos.Desktop.Views;
 
 public partial class MainWindow : Window
 {
+    private WindowsMediaKeyHook? _mediaKeyHook;
+    private MainWindowViewModel? _vm;
+
+    public bool AllowActualClose { get; set; }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -14,6 +23,69 @@ public partial class MainWindow : Window
         TitleBarRegion.PointerPressed += OnTitleBarPointerPressed;
         TitleBarRegion.DoubleTapped += OnTitleBarDoubleTapped;
         KeyDown += OnWindowKeyDown;
+        DataContextChanged += OnDataContextChanged;
+        Opened += OnWindowOpened;
+        Closing += OnWindowClosing;
+        Closed += OnWindowClosed;
+    }
+
+    private void OnDataContextChanged(object? sender, EventArgs e)
+    {
+        if (_vm is not null)
+            _vm.PickLocalFolderRequested -= OnPickLocalFolderRequested;
+
+        _vm = DataContext as MainWindowViewModel;
+        if (_vm is not null)
+            _vm.PickLocalFolderRequested += OnPickLocalFolderRequested;
+    }
+
+    private void OnWindowOpened(object? sender, EventArgs e)
+    {
+        if (_mediaKeyHook is null && DataContext is MainWindowViewModel vm)
+        {
+            _mediaKeyHook = new WindowsMediaKeyHook(
+                this,
+                () => vm.PlayerBar.TogglePlayPauseCommand.Execute(null),
+                () => vm.PlayerBar.NextCommand.Execute(null),
+                () => vm.PlayerBar.PreviousCommand.Execute(null),
+                () => { if (vm.PlayerBar.IsPlaying) vm.PlayerBar.TogglePlayPauseCommand.Execute(null); });
+            _mediaKeyHook.Attach();
+        }
+    }
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (!AllowActualClose && _vm is { MinimizeToTray: true })
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.Shutdown();
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _mediaKeyHook?.Dispose();
+        _mediaKeyHook = null;
+    }
+
+    private async void OnPickLocalFolderRequested()
+    {
+        if (_vm is null || StorageProvider is null)
+            return;
+
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Selecionar pasta de músicas locais",
+            AllowMultiple = false
+        });
+
+        var path = folders.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+            await _vm.AddLocalFolderAndSwitchAsync(path);
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -21,7 +93,6 @@ public partial class MainWindow : Window
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
-        // Avoid starting drag when clicking interactive controls inside titlebar
         if (e.Source is Control source && IsInsideInteractiveControl(source))
             return;
 
@@ -41,11 +112,21 @@ public partial class MainWindow : Window
         var focused = FocusManager?.GetFocusedElement();
         var isTyping = focused is TextBox;
 
-        if (e.Key == Key.Escape && DataContext is MainWindowViewModel vmModal && vmModal.IsConnectModalOpen)
+        if (e.Key == Key.Escape && DataContext is MainWindowViewModel vmModal)
         {
-            vmModal.CloseConnectModalCommand.Execute(null);
-            e.Handled = true;
-            return;
+            if (vmModal.IsConnectModalOpen)
+            {
+                vmModal.CloseConnectModalCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (vmModal.IsEqualizerModalOpen)
+            {
+                vmModal.CloseEqualizerModalCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
         }
 
         if (e.Key == Key.Escape && isTyping && DataContext is MainWindowViewModel vmEsc)

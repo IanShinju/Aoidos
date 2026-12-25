@@ -43,17 +43,12 @@ Modern desktop music apps either force you into a browser tab or bundle an entir
 ### Core
 - [x] **Native Desktop Shell (`.NET 8` + Avalonia UI):** zero Chromium/WebView in the main app, GPU-accelerated Skia rendering, custom borderless window, collapsible text/icon sidebar
 - [x] **Always-Visible Synced Lyrics & Queue Panel:** prominent HD album artwork, clickable lyrics to seek via [LRCLIB](https://lrclib.net), and live playback queue
-- [x] **Modular Provider Architecture + YouTube Music Provider:** 1-click disposable sign-in helper (closes immediately after login — 0 MB browser RAM during playback), encrypted local session storage (Windows DPAPI), live Home feed, playlists, liked tracks, history, search, and HD album covers
+- [x] **Modular Provider Architecture (`IMusicSourceProvider`):** switchable between **YouTube Music** (1-click disposable sign-in helper, 0 MB browser RAM), **Local Offline Library** (`FLAC/MP3/M4A/WAV/Opus` folders), and **Audius** (free, open, zero-account streaming)
 - [x] **Native Windows Audio Playback & Local Disk Cache:** audio-only decoding via Windows Media Foundation (`NAudio`) with persistent local caching and background preloading
-- [x] **Portable Windows `.exe` Packaging:** standalone `Aoidos.exe` with embedded icon and GitHub Release ZIP builder
-- [ ] **OS Media Integration:** hardware media keys, Windows SMTC overlay, and system tray support
-
-### Future Sources & Polish
-- [ ] **Local Music Library provider** (offline FLAC/MP3/Opus folders with zero subscription required)
-- [ ] **Alternative / Free online music providers** (community-extensible provider plugins)
-- [ ] **Minimalist floating mini-player**
-- [ ] **Audio normalization & lightweight equalizer**
-- [ ] **Cross-platform GitHub Releases** (Windows, Linux, macOS)
+- [x] **OS Media Integration:** global Windows hardware media keys (`Play/Pause`, `Next`, `Previous`, `Stop`) and **System Tray** icon with background playback & quick controls
+- [x] **Minimalist Floating Mini-Player:** always-on-top compact player with live synced lyric ticker and quick transport controls
+- [x] **Audio Normalization & Lightweight 5-Band Equalizer:** real-time DSP (`BiQuadFilter` peaking EQ + smooth loudness normalization & soft limiter) with curated presets
+- [x] **Cross-Platform GitHub Releases:** automated GitHub Actions CI/CD workflow (`.github/workflows/release.yml`) for **Windows (`win-x64`)**, **Linux (`linux-x64`)**, and **macOS (`osx-arm64`)**
 
 ---
 

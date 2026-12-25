@@ -3,7 +3,7 @@ using System.Diagnostics;
 using Aoidos.Audio.Queue;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
-using Aoidos.Core.YouTube;
+using Aoidos.Core.Providers;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,9 +12,11 @@ namespace Aoidos.Desktop.ViewModels;
 
 public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
-    private readonly AdaptiveYtMusicClient _client;
+    private readonly MusicProviderRouter _router;
     private readonly IAudioEngine _engine;
     private readonly PlaybackQueueManager _queue;
+    private readonly UserPreferences _preferences;
+    private readonly LocalPreferencesStore _prefsStore;
     private readonly Stack<NavEntry> _backStack = new();
     private readonly Stack<NavEntry> _forwardStack = new();
     private NavEntry _currentEntry;
@@ -22,29 +24,36 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _libraryLoaded;
 
     public MainWindowViewModel(
-        AdaptiveYtMusicClient client,
+        MusicProviderRouter router,
         IAudioEngine engine,
         PlaybackQueueManager queue,
         ILyricsProvider lyricsProvider,
-        UserPreferences preferences)
+        UserPreferences preferences,
+        LocalPreferencesStore prefsStore)
     {
-        _client = client;
+        _router = router;
         _engine = engine;
         _queue = queue;
+        _preferences = preferences;
+        _prefsStore = prefsStore;
+        _minimizeToTray = preferences.MinimizeToTray;
 
+        Equalizer = new EqualizerViewModel(engine, preferences, prefsStore);
         LyricsPanel = new LyricsPanelViewModel(engine, queue, lyricsProvider, preferences);
         PlayerBar = new PlayerBarViewModel(
             engine,
             queue,
             ToggleLikeAsync,
             () => LyricsPanel.ToggleLyricsPane(),
-            () => LyricsPanel.ToggleQueuePane());
+            () => LyricsPanel.ToggleQueuePane(),
+            ToggleEqualizerModal,
+            () => MiniPlayerToggleRequested?.Invoke());
 
         LyricsPanel.PanelStateChanged += () =>
             PlayerBar.SyncRightPanelState(LyricsPanel.IsOpen, LyricsPanel.IsQueueTab);
 
         HomeViewModel = new HomeViewModel(
-            client,
+            router,
             PlayTrackWithContextAsync,
             ToggleLikeAsync,
             OpenPlaylistAsync,
@@ -53,14 +62,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             GetPlaybackState);
 
         TopPlayedViewModel = new TopPlayedViewModel(
-            client,
+            router,
             PlayTrackWithContextAsync,
             PlayTrackListAsync,
             ToggleLikeAsync,
             GetPlaybackState);
 
         LibraryViewModel = new LibraryViewModel(
-            client,
+            router,
             PlayTrackWithContextAsync,
             ToggleLikeAsync,
             OpenPlaylistAsync,
@@ -68,7 +77,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             GetPlaybackState);
 
         SearchViewModel = new SearchViewModel(
-            client,
+            router,
             PlayTrackWithContextAsync,
             ToggleLikeAsync,
             OpenPlaylistAsync,
@@ -93,6 +102,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public PlayerBarViewModel PlayerBar { get; }
     public LyricsPanelViewModel LyricsPanel { get; }
+    public EqualizerViewModel Equalizer { get; }
     public HomeViewModel HomeViewModel { get; }
     public TopPlayedViewModel TopPlayedViewModel { get; }
     public LibraryViewModel LibraryViewModel { get; }
@@ -100,6 +110,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public PlaylistDetailViewModel PlaylistDetailViewModel { get; }
 
     public ObservableCollection<PlaylistCardViewModel> SidebarPlaylists { get; } = [];
+
+    public event Action? MiniPlayerToggleRequested;
+    public event Action? PickLocalFolderRequested;
 
     [ObservableProperty]
     private ViewModelBase _currentViewModel;
@@ -137,18 +150,39 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _canGoForward;
 
-    // Account Connection State
+    // Multi-Source & Preferences State
     [ObservableProperty]
     private bool _isAccountConnected;
+
+    [ObservableProperty]
+    private bool _isActiveSourceReady;
+
+    [ObservableProperty]
+    private bool _isYouTubeSourceActive = true;
+
+    [ObservableProperty]
+    private bool _isLocalSourceActive;
+
+    [ObservableProperty]
+    private bool _isAudiusSourceActive;
 
     [ObservableProperty]
     private string _accountStatusText = "Fontes · Conectar";
 
     [ObservableProperty]
-    private string _accountInitial = "A";
+    private string _youTubeAccountSubtitle = "Conecte com sua conta Google";
+
+    [ObservableProperty]
+    private string _localSourceSubtitle = "Pastas do PC (FLAC, MP3, M4A, Opus)";
+
+    [ObservableProperty]
+    private bool _minimizeToTray = true;
 
     [ObservableProperty]
     private bool _isConnectModalOpen;
+
+    [ObservableProperty]
+    private bool _isEqualizerModalOpen;
 
     [ObservableProperty]
     private bool _showManualCookieInput;
@@ -165,9 +199,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _hasConnectError;
 
-    partial void OnIsSidebarCollapsedChanged(bool value)
+    partial void OnIsSidebarCollapsedChanged(bool value) => SidebarWidth = value ? 56 : 216;
+
+    partial void OnMinimizeToTrayChanged(bool value)
     {
-        SidebarWidth = value ? 56 : 216;
+        _preferences.MinimizeToTray = value;
+        _prefsStore.Save(_preferences);
+    }
+
+    partial void OnIsEqualizerModalOpenChanged(bool value)
+    {
+        PlayerBar.IsEqualizerActive = value;
     }
 
     partial void OnSearchQueryChanged(string value)
@@ -188,9 +230,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public async Task InitializeAsync()
     {
-        // Strictly validate saved session first so expired cookies never silently load generic charts
-        await _client.ValidateSavedSessionOnStartupAsync();
+        await _router.YouTube.ValidateSavedSessionOnStartupAsync();
         await ReloadAllCatalogAsync(autoStartQueue: false);
+    }
+
+    public async Task AddLocalFolderAndSwitchAsync(string folderPath)
+    {
+        _router.AddLocalFolder(folderPath);
+        _router.SelectSource("local");
+        ConnectStatusMessage = $"Pasta adicionada: {Path.GetFileName(folderPath)}";
+        await ReloadAllCatalogAsync(autoStartQueue: false);
+        NavigateHome();
     }
 
     private async Task ReloadAllCatalogAsync(bool autoStartQueue)
@@ -201,6 +251,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         await HomeViewModel.LoadAsync();
         await RefreshSidebarPlaylistsAsync();
+        SyncAccountLabels();
 
         var seedTracks = HomeViewModel.QuickPicks.Select(t => t.Track).ToList();
         if (seedTracks.Count == 0)
@@ -209,7 +260,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (seedTracks.Count > 0)
             await _queue.LoadInitialQueueAsync(seedTracks, startIndex: 0, autoPlay: autoStartQueue);
 
-        // Reclaim temporary JSON + initial image decode buffers after startup settles
         _ = Task.Run(async () =>
         {
             await Task.Delay(2500);
@@ -219,11 +269,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SyncAccountLabels()
     {
-        IsAccountConnected = _client.IsConnected;
-        AccountStatusText = _client.AccountDisplayName;
-        AccountInitial = string.IsNullOrWhiteSpace(AccountStatusText)
-            ? "A"
-            : char.ToUpperInvariant(AccountStatusText[0]).ToString();
+        IsAccountConnected = _router.YouTube.IsConnected;
+        IsActiveSourceReady = _router.IsActiveSourceReady;
+        IsYouTubeSourceActive = _router.ActiveSourceId == "youtube-music";
+        IsLocalSourceActive = _router.ActiveSourceId == "local";
+        IsAudiusSourceActive = _router.ActiveSourceId == "audius";
+        AccountStatusText = _router.ActiveSourceBadge;
+        YouTubeAccountSubtitle = _router.YouTube.IsConnected
+            ? $"Conectado · {_router.YouTube.AccountDisplayName}"
+            : "Conecte com sua conta Google";
+        LocalSourceSubtitle = _router.Local.Subtitle;
     }
 
     [RelayCommand]
@@ -235,14 +290,67 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ConnectStatusMessage = null;
         HasConnectError = false;
         ShowManualCookieInput = false;
+        IsEqualizerModalOpen = false;
         IsConnectModalOpen = true;
     }
 
     [RelayCommand]
-    private void ToggleManualCookieInput()
+    private void CloseConnectModal()
     {
-        ShowManualCookieInput = !ShowManualCookieInput;
+        IsConnectModalOpen = false;
+        ConnectStatusMessage = null;
+        HasConnectError = false;
     }
+
+    [RelayCommand]
+    private void ToggleEqualizerModal()
+    {
+        IsConnectModalOpen = false;
+        IsEqualizerModalOpen = !IsEqualizerModalOpen;
+    }
+
+    [RelayCommand]
+    private void CloseEqualizerModal()
+    {
+        IsEqualizerModalOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectYouTubeSourceAsync()
+    {
+        _router.SelectSource("youtube-music");
+        await ReloadAllCatalogAsync(autoStartQueue: false);
+        NavigateHome();
+        IsConnectModalOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectLocalSourceAsync()
+    {
+        _router.SelectSource("local");
+        await ReloadAllCatalogAsync(autoStartQueue: false);
+        NavigateHome();
+        IsConnectModalOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectAudiusSourceAsync()
+    {
+        _router.SelectSource("audius");
+        ConnectStatusMessage = "Carregando catálogo aberto do Audius...";
+        await ReloadAllCatalogAsync(autoStartQueue: false);
+        NavigateHome();
+        IsConnectModalOpen = false;
+    }
+
+    [RelayCommand]
+    private void PickLocalFolder()
+    {
+        PickLocalFolderRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void ToggleManualCookieInput() => ShowManualCookieInput = !ShowManualCookieInput;
 
     [RelayCommand]
     private async Task SignInWithGoogleAsync()
@@ -251,14 +359,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (helperPath is null)
         {
             HasConnectError = true;
-            ConnectStatusMessage = "Helper de login não encontrado. Compile a solução completa ou use o modo avançado abaixo.";
+            ConnectStatusMessage = "Helper de login não encontrado. Use o modo manual abaixo.";
             ShowManualCookieInput = true;
             return;
         }
 
         IsConnecting = true;
         HasConnectError = false;
-        ConnectStatusMessage = "Aguardando login na janela segura do Google...";
+        ConnectStatusMessage = "Aguardando login na janela do Google...";
 
         try
         {
@@ -276,14 +384,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
 
             await proc.WaitForExitAsync();
-
             if (proc.ExitCode != 0)
             {
                 ConnectStatusMessage = "Login cancelado.";
                 return;
             }
 
-            var result = await _client.ReloadSavedSessionAsync();
+            var result = await _router.YouTube.ReloadSavedSessionAsync();
             if (!result.Success)
             {
                 HasConnectError = true;
@@ -291,8 +398,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            ConnectStatusMessage = $"Conectado como {result.AccountName}! Carregando biblioteca...";
-            await ReloadAllCatalogAsync(autoStartQueue: true);
+            _router.SelectSource("youtube-music");
+            ConnectStatusMessage = $"Conectado como {result.AccountName}!";
+            await ReloadAllCatalogAsync(autoStartQueue: false);
             NavigateHome();
             IsConnectModalOpen = false;
         }
@@ -307,58 +415,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private static string? FindAuthHelperExecutable()
-    {
-        var baseDir = AppContext.BaseDirectory;
-        var direct = Path.Combine(baseDir, "Aoidos.AuthHelper.exe");
-        if (File.Exists(direct))
-            return direct;
-
-        // Resolve sibling project output when running via `dotnet run`
-        var dir = new DirectoryInfo(baseDir);
-        while (dir is not null)
-        {
-            var srcDir = Path.Combine(dir.FullName, "src", "Aoidos.AuthHelper", "bin");
-            if (Directory.Exists(srcDir))
-            {
-                var found = Directory
-                    .EnumerateFiles(srcDir, "Aoidos.AuthHelper.exe", SearchOption.AllDirectories)
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .FirstOrDefault();
-                if (found is not null)
-                    return found;
-            }
-            dir = dir.Parent;
-        }
-
-        return null;
-    }
-
-    [RelayCommand]
-    private void CloseConnectModal()
-    {
-        IsConnectModalOpen = false;
-        ConnectStatusMessage = null;
-        HasConnectError = false;
-    }
-
     [RelayCommand]
     private async Task ConnectAccountAsync()
     {
         if (string.IsNullOrWhiteSpace(CookieInput))
         {
             HasConnectError = true;
-            ConnectStatusMessage = "Cole o Cookie ou comando cURL copiado de music.youtube.com.";
+            ConnectStatusMessage = "Cole o Cookie ou comando cURL de music.youtube.com.";
             return;
         }
 
         IsConnecting = true;
         HasConnectError = false;
-        ConnectStatusMessage = "Validando sessão com o YouTube Music...";
+        ConnectStatusMessage = "Validando sessão...";
 
         try
         {
-            var result = await _client.ConnectWithCookieAsync(CookieInput);
+            var result = await _router.YouTube.ConnectWithCookieAsync(CookieInput);
             if (!result.Success)
             {
                 HasConnectError = true;
@@ -367,8 +440,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
 
             CookieInput = string.Empty;
-            ConnectStatusMessage = $"Conectado como {result.AccountName}! Carregando sua biblioteca...";
-            await ReloadAllCatalogAsync(autoStartQueue: true);
+            _router.SelectSource("youtube-music");
+            await ReloadAllCatalogAsync(autoStartQueue: false);
             NavigateHome();
             IsConnectModalOpen = false;
         }
@@ -381,11 +454,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task DisconnectAccountAsync()
     {
-        _client.Disconnect();
+        _router.YouTube.Disconnect();
         CookieInput = string.Empty;
-        ConnectStatusMessage = "Conta desconectada. Voltando ao catálogo local.";
-        HasConnectError = false;
-        await ReloadAllCatalogAsync(autoStartQueue: true);
+        await ReloadAllCatalogAsync(autoStartQueue: false);
         NavigateHome();
         IsConnectModalOpen = false;
     }
@@ -422,36 +493,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void ClearSearch()
-    {
-        SearchQuery = string.Empty;
-    }
+    private void ClearSearch() => SearchQuery = string.Empty;
 
     [RelayCommand]
     private void GoBack()
     {
-        if (_backStack.Count == 0)
-            return;
-
+        if (_backStack.Count == 0) return;
         _forwardStack.Push(_currentEntry);
-        var target = _backStack.Pop();
-        ApplyNavEntry(target);
+        ApplyNavEntry(_backStack.Pop());
     }
 
     [RelayCommand]
     private void GoForward()
     {
-        if (_forwardStack.Count == 0)
-            return;
-
+        if (_forwardStack.Count == 0) return;
         _backStack.Push(_currentEntry);
-        var target = _forwardStack.Pop();
-        ApplyNavEntry(target);
+        ApplyNavEntry(_forwardStack.Pop());
     }
 
     private async Task OpenPlaylistAsync(Playlist playlist)
     {
-        var fresh = await _client.GetPlaylistByIdAsync(playlist.Id) ?? playlist;
+        var fresh = await _router.GetPlaylistByIdAsync(playlist.Id) ?? playlist;
         PlaylistDetailViewModel.Load(fresh);
         NavigateTo(new NavEntry("Playlist", PlaylistDetailViewModel, fresh.Id), pushHistory: true);
     }
@@ -492,7 +554,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task RefreshSidebarPlaylistsAsync()
     {
-        var playlists = await _client.GetUserPlaylistsAsync();
+        var playlists = await _router.GetUserPlaylistsAsync();
         SidebarPlaylists.Clear();
         foreach (var pl in playlists)
         {
@@ -509,9 +571,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private Task PlayTrackListAsync(IReadOnlyList<Track> tracks, bool shuffle)
     {
-        if (tracks.Count == 0)
-            return Task.CompletedTask;
-
+        if (tracks.Count == 0) return Task.CompletedTask;
         var list = tracks.ToList();
         if (shuffle)
         {
@@ -521,7 +581,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 (list[i], list[j]) = (list[j], list[i]);
             }
         }
-
         return _queue.LoadInitialQueueAsync(list, 0, autoPlay: true);
     }
 
@@ -529,28 +588,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         var resolved = playlist.Tracks.Count > 0
             ? playlist
-            : await _client.GetPlaylistByIdAsync(playlist.Id) ?? playlist;
+            : await _router.GetPlaylistByIdAsync(playlist.Id) ?? playlist;
 
         await _queue.PlayPlaylistAsync(resolved, shuffle);
     }
 
     private async Task ToggleLikeAsync(Track track)
     {
-        var isNowLiked = await _client.ToggleLikeAsync(track.Id);
+        var isNowLiked = await _router.ToggleLikeAsync(track.Id);
         PlayerBar.SyncLikedState(track.Id, isNowLiked);
         HomeViewModel.SyncLikedState(track.Id, isNowLiked);
         TopPlayedViewModel.SyncLikedState(track.Id, isNowLiked);
         SearchViewModel.SyncLikedState(track.Id, isNowLiked);
         PlaylistDetailViewModel.SyncLikedState(track.Id, isNowLiked);
-        await LibraryViewModel.SyncLikedStateAsync(track.Id, isNowLiked);
+        if (_libraryLoaded)
+            await LibraryViewModel.SyncLikedStateAsync(track.Id, isNowLiked);
         await RefreshSidebarPlaylistsAsync();
-
-        if (PlaylistDetailViewModel.Playlist?.IsLikedCollection == true)
-        {
-            var updatedLiked = await _client.GetPlaylistByIdAsync(PlaylistDetailViewModel.Playlist.Id);
-            if (updatedLiked is not null)
-                PlaylistDetailViewModel.Load(updatedLiked);
-        }
     }
 
     private (string? TrackId, bool IsPlaying) GetPlaybackState() =>
@@ -567,10 +620,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         });
     }
 
-    private void OnEnginePlaybackStateChanged(bool _)
-    {
-        Dispatcher.UIThread.Post(SyncAllPlaybackIndicators);
-    }
+    private void OnEnginePlaybackStateChanged(bool _) => Dispatcher.UIThread.Post(SyncAllPlaybackIndicators);
 
     private void SyncAllPlaybackIndicators()
     {
@@ -582,6 +632,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         PlaylistDetailViewModel.SyncPlaybackState(id, playing);
     }
 
+    private static string? FindAuthHelperExecutable()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var direct = Path.Combine(baseDir, "Aoidos.AuthHelper.exe");
+        if (File.Exists(direct))
+            return direct;
+
+        var dir = new DirectoryInfo(baseDir);
+        while (dir is not null)
+        {
+            var srcDir = Path.Combine(dir.FullName, "src", "Aoidos.AuthHelper", "bin");
+            if (Directory.Exists(srcDir))
+            {
+                var found = Directory
+                    .EnumerateFiles(srcDir, "Aoidos.AuthHelper.exe", SearchOption.AllDirectories)
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .FirstOrDefault();
+                if (found is not null)
+                    return found;
+            }
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
     public void Dispose()
     {
         _engine.TrackChanged -= OnEngineTrackChanged;
@@ -590,7 +666,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         LyricsPanel.Dispose();
         _queue.Dispose();
         _engine.Dispose();
-        _client.Dispose();
+        _router.Dispose();
     }
 
     private sealed record NavEntry(string NavKey, ViewModelBase ViewModel, string? PlaylistId);

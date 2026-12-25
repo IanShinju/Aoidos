@@ -132,12 +132,12 @@
                          Height="6"
                          Fill="{DynamicResource BrushSecondaryAccent}"
                          VerticalAlignment="Center"
-                         IsVisible="{Binding IsAccountConnected}" />
+                         IsVisible="{Binding IsActiveSourceReady}" />
                 <Ellipse Width="6"
                          Height="6"
                          Fill="{DynamicResource BrushAccent}"
                          VerticalAlignment="Center"
-                         IsVisible="{Binding !IsAccountConnected}" />
+                         IsVisible="{Binding !IsActiveSourceReady}" />
                 <TextBlock Text="{Binding AccountStatusText}"
                            FontSize="12"
                            FontWeight="Medium"
@@ -220,10 +220,10 @@
 
     </Grid>
 
-    <!-- Inline Modal Overlay: Minimal & Calm Music Sources -->
+    <!-- Inline Modal Overlay 1: Multi-Source Switcher & Preferences -->
     <Grid Background="#B806080B"
           IsVisible="{Binding IsConnectModalOpen}">
-      <Border Width="420"
+      <Border Width="456"
               VerticalAlignment="Center"
               HorizontalAlignment="Center"
               Background="{DynamicResource BrushOverlayBg}"
@@ -231,12 +231,12 @@
               BorderThickness="1"
               CornerRadius="4"
               Padding="22">
-        <StackPanel Spacing="16">
+        <StackPanel Spacing="14">
 
-          <!-- Clean Header -->
+          <!-- Header -->
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Grid.Column="0"
-                       Text="Fontes de música"
+                       Text="Fontes e preferências"
                        FontSize="16"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource BrushTextPrimary}"
@@ -250,46 +250,34 @@
             </Button>
           </Grid>
 
-          <!-- Source Row 1: YouTube Music -->
-          <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+          <!-- Source 1: YouTube Music -->
+          <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
               <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse Width="6"
-                         Height="6"
-                         Fill="{DynamicResource BrushSecondaryAccent}"
-                         VerticalAlignment="Center"
-                         IsVisible="{Binding IsAccountConnected}" />
-                <TextBlock Text="YouTube Music"
-                           FontSize="14"
-                           FontWeight="Medium"
-                           Foreground="{DynamicResource BrushTextPrimary}" />
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsYouTubeSourceActive}" />
+                <TextBlock Text="YouTube Music" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
               </StackPanel>
-              <TextBlock Text="{Binding AccountStatusText}"
-                         FontSize="12"
-                         Foreground="{DynamicResource BrushTextMuted}"
-                         IsVisible="{Binding IsAccountConnected}" />
-              <TextBlock Text="Conecte com sua conta Google"
-                         FontSize="12"
-                         Foreground="{DynamicResource BrushTextMuted}"
-                         IsVisible="{Binding !IsAccountConnected}" />
+              <TextBlock Text="{Binding YouTubeAccountSubtitle}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="ghost-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="Usar"
+                      Command="{Binding SelectYouTubeSourceCommand}"
+                      IsVisible="{Binding !IsYouTubeSourceActive}" />
               <Button Classes="gold-pill"
-                      Height="32"
-                      Padding="14,0"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
                       Content="Conectar"
                       Command="{Binding SignInWithGoogleCommand}"
                       IsEnabled="{Binding !IsConnecting}"
                       IsVisible="{Binding !IsAccountConnected}" />
-              <Button Classes="ghost-pill"
-                      Height="32"
-                      Padding="12,0"
-                      Content="Trocar"
-                      Command="{Binding SignInWithGoogleCommand}"
-                      IsEnabled="{Binding !IsConnecting}"
-                      IsVisible="{Binding IsAccountConnected}" />
               <Button Classes="text-link"
+                      FontSize="12"
                       Content="Sair"
                       Command="{Binding DisconnectAccountCommand}"
                       IsVisible="{Binding IsAccountConnected}" />
@@ -298,39 +286,92 @@
 
           <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
 
-          <!-- Source Row 2: Local Library (Future) -->
+          <!-- Source 2: Local Music Library (100% Offline) -->
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="Biblioteca local"
-                         FontSize="14"
-                         FontWeight="Medium"
-                         Foreground="{DynamicResource BrushTextSecondary}" />
-              <TextBlock Text="Pastas do PC (FLAC, MP3, Opus)"
-                         FontSize="12"
-                         Foreground="{DynamicResource BrushTextMuted}" />
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsLocalSourceActive}" />
+                <TextBlock Text="Biblioteca local" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              </StackPanel>
+              <TextBlock Text="{Binding LocalSourceSubtitle}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" />
             </StackPanel>
-            <TextBlock Grid.Column="1"
-                       Text="Em breve"
-                       FontSize="11.5"
-                       Foreground="{DynamicResource BrushTextMuted}"
-                       VerticalAlignment="Center" />
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="ghost-pill"
+                      Height="30"
+                      Padding="10,0"
+                      FontSize="12"
+                      Content="+ Pasta"
+                      Command="{Binding PickLocalFolderCommand}" />
+              <Button Classes="gold-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="Usar"
+                      Command="{Binding SelectLocalSourceCommand}"
+                      IsVisible="{Binding !IsLocalSourceActive}" />
+              <TextBlock Text="Ativa"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource BrushSecondaryAccent}"
+                         VerticalAlignment="Center"
+                         Margin="4,0"
+                         IsVisible="{Binding IsLocalSourceActive}" />
+            </StackPanel>
           </Grid>
 
           <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
 
-          <!-- Economy Mode Toggle (replaces overlay button on album art) -->
+          <!-- Source 3: Audius (Free & Open, Zero Account) -->
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="Modo economia"
-                         FontSize="14"
-                         FontWeight="Medium"
-                         Foreground="{DynamicResource BrushTextPrimary}" />
-              <TextBlock Text="Exibir apenas capa estática (sem vídeos/animações)"
-                         FontSize="12"
-                         Foreground="{DynamicResource BrushTextMuted}" />
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsAudiusSourceActive}" />
+                <TextBlock Text="Audius · Aberto" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              </StackPanel>
+              <TextBlock Text="Streaming gratuito sem login nem assinatura" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="gold-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="Usar"
+                      Command="{Binding SelectAudiusSourceCommand}"
+                      IsVisible="{Binding !IsAudiusSourceActive}" />
+              <TextBlock Text="Ativa"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource BrushSecondaryAccent}"
+                         VerticalAlignment="Center"
+                         Margin="4,0"
+                         IsVisible="{Binding IsAudiusSourceActive}" />
+            </StackPanel>
+          </Grid>
+
+          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
+
+          <!-- Preferences Toggles -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Modo economia" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Somente capa estática (sem vídeos/animações)" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
             </StackPanel>
             <ToggleSwitch Grid.Column="1"
                           IsChecked="{Binding LyricsPanel.PreferStaticAlbumArt, Mode=TwoWay}"
+                          OnContent=""
+                          OffContent=""
+                          VerticalAlignment="Center" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Minimizar para bandeja" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Continua tocando em segundo plano ao fechar a janela" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          IsChecked="{Binding MinimizeToTray, Mode=TwoWay}"
                           OnContent=""
                           OffContent=""
                           VerticalAlignment="Center" />
@@ -350,14 +391,14 @@
                     Padding="0"
                     FontSize="11.5"
                     Foreground="{DynamicResource BrushTextMuted}"
-                    Content="Importar sessão manualmente"
+                    Content="Importar sessão YouTube manualmente"
                     Command="{Binding ToggleManualCookieInputCommand}" />
 
             <StackPanel Spacing="8" IsVisible="{Binding ShowManualCookieInput}">
               <TextBox Text="{Binding CookieInput, Mode=TwoWay}"
                        AcceptsReturn="True"
                        TextWrapping="Wrap"
-                       Height="70"
+                       Height="68"
                        Watermark="Cole o Cookie ou cURL de music.youtube.com..."
                        Background="{DynamicResource BrushCanvasBg}"
                        BorderBrush="{DynamicResource BrushBorderDefault}"
@@ -373,6 +414,107 @@
                       Command="{Binding ConnectAccountCommand}"
                       IsEnabled="{Binding !IsConnecting}" />
             </StackPanel>
+          </StackPanel>
+
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Inline Modal Overlay 2: Lightweight 5-Band Equalizer & Volume Normalization -->
+    <Grid Background="#B806080B"
+          IsVisible="{Binding IsEqualizerModalOpen}">
+      <Border Width="420"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center"
+              Background="{DynamicResource BrushOverlayBg}"
+              BorderBrush="{DynamicResource BrushBorderDefault}"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="22">
+        <StackPanel Spacing="16" DataContext="{Binding Equalizer}" x:DataType="vm:EqualizerViewModel">
+
+          <!-- Header -->
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="Equalizador e áudio"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Classes="icon-btn"
+                    Width="28"
+                    Height="28"
+                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CloseEqualizerModalCommand}">
+              <PathIcon Data="{StaticResource IconClear}" Width="12" Height="12" />
+            </Button>
+          </Grid>
+
+          <!-- Switches -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Normalizar volume" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Mantém nível constante entre faixas diferentes" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding NormalizeVolume, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Equalizador (5 bandas)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="{Binding ActivePreset}" FontSize="11.5" Foreground="{DynamicResource BrushAccent}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" />
+          </Grid>
+
+          <!-- Presets -->
+          <ItemsControl ItemsSource="{Binding PresetNames}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Button Classes="ghost-pill"
+                        Height="28"
+                        Padding="11,0"
+                        FontSize="12"
+                        Content="{Binding}"
+                        Command="{Binding $parent[ItemsControl].((vm:EqualizerViewModel)DataContext).ApplyPresetCommand}"
+                        CommandParameter="{Binding}"
+                        Margin="0,0,6,6" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- 5-Band Sliders (-12 dB to +12 dB) -->
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="46,*,42">
+              <TextBlock Grid.Column="0" Text="60 Hz" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
+              <Slider Grid.Column="1" Classes="slim-slider" Minimum="-12" Maximum="12" Value="{Binding Band0, Mode=TwoWay}" />
+              <TextBlock Grid.Column="2" Text="{Binding Band0Label}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="46,*,42">
+              <TextBlock Grid.Column="0" Text="230 Hz" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
+              <Slider Grid.Column="1" Classes="slim-slider" Minimum="-12" Maximum="12" Value="{Binding Band1, Mode=TwoWay}" />
+              <TextBlock Grid.Column="2" Text="{Binding Band1Label}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="46,*,42">
+              <TextBlock Grid.Column="0" Text="910 Hz" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
+              <Slider Grid.Column="1" Classes="slim-slider" Minimum="-12" Maximum="12" Value="{Binding Band2, Mode=TwoWay}" />
+              <TextBlock Grid.Column="2" Text="{Binding Band2Label}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="46,*,42">
+              <TextBlock Grid.Column="0" Text="3.6 kHz" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
+              <Slider Grid.Column="1" Classes="slim-slider" Minimum="-12" Maximum="12" Value="{Binding Band3, Mode=TwoWay}" />
+              <TextBlock Grid.Column="2" Text="{Binding Band3Label}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="46,*,42">
+              <TextBlock Grid.Column="0" Text="14 kHz" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
+              <Slider Grid.Column="1" Classes="slim-slider" Minimum="-12" Maximum="12" Value="{Binding Band4, Mode=TwoWay}" />
+              <TextBlock Grid.Column="2" Text="{Binding Band4Label}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
           </StackPanel>
 
         </StackPanel>

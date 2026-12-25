@@ -14,6 +14,8 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     private readonly Func<Track, Task> _onToggleLike;
     private readonly Action _onToggleLyrics;
     private readonly Action _onToggleQueue;
+    private readonly Action _onToggleEqualizer;
+    private readonly Action _onToggleMiniPlayer;
     private readonly DispatcherTimer _ramTimer;
     private bool _isSeeking;
 
@@ -22,13 +24,17 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         PlaybackQueueManager queue,
         Func<Track, Task> onToggleLike,
         Action onToggleLyrics,
-        Action onToggleQueue)
+        Action onToggleQueue,
+        Action onToggleEqualizer,
+        Action onToggleMiniPlayer)
     {
         _engine = engine;
         _queue = queue;
         _onToggleLike = onToggleLike;
         _onToggleLyrics = onToggleLyrics;
         _onToggleQueue = onToggleQueue;
+        _onToggleEqualizer = onToggleEqualizer;
+        _onToggleMiniPlayer = onToggleMiniPlayer;
 
         _volume = engine.Volume * 100.0;
         _isMuted = engine.IsMuted;
@@ -112,6 +118,9 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     private bool _isQueueActive;
 
     [ObservableProperty]
+    private bool _isEqualizerActive;
+
+    [ObservableProperty]
     private string _memoryUsageLabel = "— MB";
 
     [ObservableProperty]
@@ -189,6 +198,12 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
 
     [RelayCommand]
     private void ToggleQueue() => _onToggleQueue();
+
+    [RelayCommand]
+    private void ToggleEqualizer() => _onToggleEqualizer();
+
+    [RelayCommand]
+    private void ToggleMiniPlayer() => _onToggleMiniPlayer();
 
     private void OnEngineTrackChanged(Track? track)
     {

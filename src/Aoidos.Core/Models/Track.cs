@@ -11,6 +11,9 @@ public sealed class Track
     public bool IsLiked { get; set; }
     public required string MoodTag { get; init; }
     public string? ArtworkUrl { get; init; }
+    public string? LocalFilePath { get; init; }
+    public string? DirectStreamUrl { get; init; }
+    public string SourceId { get; init; } = "youtube-music";
     public required string AccentHex { get; init; }
     public required string CoverStartHex { get; init; }
     public required string CoverEndHex { get; init; }
