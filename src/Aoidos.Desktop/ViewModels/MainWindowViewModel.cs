@@ -19,6 +19,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly UserPreferences _preferences;
     private readonly LocalPreferencesStore _prefsStore;
     private readonly DiscordRichPresenceService? _discordRpc;
+    private readonly AppUpdateService _updateService = new();
+    private UpdateReleaseInfo? _latestRelease;
     private readonly Stack<NavEntry> _backStack = new();
     private readonly Stack<NavEntry> _forwardStack = new();
     private NavEntry _currentEntry;
@@ -124,8 +126,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public event Action? MiniPlayerToggleRequested;
     public event Action? PickLocalFolderRequested;
     public event Action? CreatePlaylistWindowRequested;
+    public event Action<UpdateReleaseInfo?>? UpdateWindowRequested;
     public event Action? InitialCatalogReady;
     public bool IsInitialCatalogReady { get; private set; }
+    public AppUpdateService UpdateService => _updateService;
 
     [ObservableProperty]
     private ViewModelBase _currentViewModel;
@@ -222,6 +226,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _showDiscordIdConfig;
+
+    [ObservableProperty]
+    private string _updateSubtitle = $"Versão atual: {AppUpdateService.CurrentVersionLabel}";
+
+    [ObservableProperty]
+    private bool _hasPendingUpdate;
 
     public bool NeedsDiscordAppId =>
         string.IsNullOrWhiteSpace(DiscordRichPresenceService.DefaultApplicationId) &&
@@ -335,7 +345,52 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             IsInitialCatalogReady = true;
             InitialCatalogReady?.Invoke();
+            _ = CheckForUpdatesQuietlyAsync();
         }
+    }
+
+    private async Task CheckForUpdatesQuietlyAsync()
+    {
+        try
+        {
+            await Task.Delay(4500);
+            var release = await _updateService.CheckForUpdatesAsync();
+            if (release is null)
+                return;
+
+            _latestRelease = release;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (release.IsUpdateAvailable)
+                {
+                    HasPendingUpdate = true;
+                    UpdateSubtitle = $"Nova versão {release.TagName} disponível (atual: {AppUpdateService.CurrentVersionLabel})";
+
+                    // Show changelog window ONCE per new release; if user clicks "Agora não", never nag again
+                    if (!string.Equals(_preferences.DismissedUpdateVersion, release.TagName, StringComparison.OrdinalIgnoreCase))
+                        UpdateWindowRequested?.Invoke(release);
+                }
+                else
+                {
+                    HasPendingUpdate = false;
+                    UpdateSubtitle = $"Atualizado · {AppUpdateService.CurrentVersionLabel}";
+                }
+            });
+        }
+        catch { }
+    }
+
+    public void DismissUpdateVersion(string tagName)
+    {
+        _preferences.DismissedUpdateVersion = tagName;
+        _prefsStore.Save(_preferences);
+    }
+
+    [RelayCommand]
+    private void OpenUpdateWindow()
+    {
+        IsConnectModalOpen = false;
+        UpdateWindowRequested?.Invoke(_latestRelease);
     }
 
     public async Task AddLocalFolderAndSwitchAsync(string folderPath)
@@ -956,6 +1011,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         PlayerBar.Dispose();
         LyricsPanel.Dispose();
         _discordRpc?.Dispose();
+        _updateService.Dispose();
         _queue.Dispose();
         _engine.Dispose();
         _router.Dispose();

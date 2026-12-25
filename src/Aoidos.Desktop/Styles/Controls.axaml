@@ -39,8 +39,14 @@
       </Transitions>
     </Setter>
   </Style>
+  <Style Selector="Button.icon-btn PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource BrushControlIcon}" />
+  </Style>
   <Style Selector="Button.icon-btn:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="Foreground" Value="{DynamicResource BrushControlIconHover}" />
+  </Style>
+  <Style Selector="Button.icon-btn:pointerover PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource BrushControlIconHover}" />
   </Style>
   <Style Selector="Button.icon-btn:pressed">
@@ -50,9 +56,60 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource BrushControlIconActive}" />
   </Style>
+  <Style Selector="Button.icon-btn.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource BrushControlIconActive}" />
+  </Style>
+  <Style Selector="Button.icon-btn.active PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource BrushControlIconActive}" />
+  </Style>
   <Style Selector="Button.icon-btn.active:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource BrushAccentSoftBg}" />
     <Setter Property="Foreground" Value="{DynamicResource BrushAccentHover}" />
+  </Style>
+  <Style Selector="Button.icon-btn.active:pointerover PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource BrushAccentHover}" />
+  </Style>
+
+  <!-- Stateful Toggle Icon Button (Shuffle, Repeat, EQ: muted when OFF, unmistakable Warm Sand highlight when ON) -->
+  <Style Selector="Button.toggle-icon-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Foreground" Value="#6D788A" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn PathIcon">
+    <Setter Property="Foreground" Value="#6D788A" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="BorderBrush" Value="#22FFFFFF" />
+    <Setter Property="Foreground" Value="#D4DCE8" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn:pointerover PathIcon">
+    <Setter Property="Foreground" Value="#D4DCE8" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn.active">
+    <Setter Property="Background" Value="#24D4A574" />
+    <Setter Property="BorderBrush" Value="#5AD4A574" />
+    <Setter Property="Foreground" Value="#E8BC8A" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="#24D4A574" />
+    <Setter Property="BorderBrush" Value="#5AD4A574" />
+    <Setter Property="Foreground" Value="#E8BC8A" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn.active PathIcon">
+    <Setter Property="Foreground" Value="#E8BC8A" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn.active:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#34D4A574" />
+    <Setter Property="BorderBrush" Value="#7AD4A574" />
+    <Setter Property="Foreground" Value="#F2CA9B" />
+  </Style>
+  <Style Selector="Button.toggle-icon-btn.active:pointerover PathIcon">
+    <Setter Property="Foreground" Value="#F2CA9B" />
   </Style>
 
   <!-- Window Caption Buttons -->

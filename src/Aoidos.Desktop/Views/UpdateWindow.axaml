@@ -1,0 +1,160 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Aoidos.Desktop.Views.UpdateWindow"
+        Title="Atualizações — Aoidos"
+        Icon="avares://Aoidos/Assets/aoidos.ico"
+        Width="500"
+        Height="520"
+        MinWidth="440"
+        MinHeight="420"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        Background="{DynamicResource BrushOverlayBg}">
+
+  <Border BorderBrush="{DynamicResource BrushBorderDefault}"
+          BorderThickness="1"
+          CornerRadius="4"
+          Background="{DynamicResource BrushOverlayBg}">
+    <Grid RowDefinitions="46,Auto,*,Auto">
+
+      <!-- ROW 0: Minimal Draggable Header -->
+      <Border Grid.Row="0"
+              Name="HeaderDragRegion"
+              Background="{DynamicResource BrushCanvasBg}"
+              BorderBrush="{DynamicResource BrushBorderSubtle}"
+              BorderThickness="0,0,0,1"
+              Padding="18,0,10,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsHitTestVisible="False">
+            <PathIcon Data="{StaticResource IconBrandAoidos}" Width="16" Height="16" Foreground="{DynamicResource BrushAccent}" />
+            <TextBlock Name="HeaderTitleText"
+                       Text="Novidades do Aoidos"
+                       FontSize="14.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <Button Grid.Column="1"
+                  Classes="window-caption window-close"
+                  Width="32"
+                  Height="28"
+                  Click="OnLaterClick"
+                  ToolTip.Tip="Fechar (Esc)">
+            <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- ROW 1: Version Summary -->
+      <StackPanel Grid.Row="1" Spacing="6" Margin="22,18,22,14">
+        <TextBlock Name="ReleaseTitleText"
+                   Text="Verificando atualizações..."
+                   FontSize="19"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextPrimary}" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Border Background="{DynamicResource BrushCardBg}"
+                  BorderBrush="{DynamicResource BrushBorderDefault}"
+                  BorderThickness="1"
+                  CornerRadius="3"
+                  Padding="8,3">
+            <TextBlock Name="VersionTransitionText"
+                       Text="v0.7.0"
+                       FontSize="11.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushAccent}" />
+          </Border>
+          <TextBlock Name="ReleaseDateText"
+                     Text=""
+                     FontSize="12"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- ROW 2: Scrollable Changelog ("O que mudou") -->
+      <Border Grid.Row="2"
+              Background="{DynamicResource BrushViewportBg}"
+              BorderBrush="{DynamicResource BrushBorderSubtle}"
+              BorderThickness="0,1,0,1"
+              Padding="22,16">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Grid.Row="0"
+                     Text="O QUE MUDOU"
+                     FontSize="10.5"
+                     FontWeight="SemiBold"
+                     LetterSpacing="1.2"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     Margin="0,0,0,10" />
+
+          <ScrollViewer Grid.Row="1"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+            <TextBlock Name="ReleaseNotesText"
+                       Text="Carregando notas da versão..."
+                       FontSize="13"
+                       LineHeight="21"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       TextWrapping="Wrap" />
+          </ScrollViewer>
+        </Grid>
+      </Border>
+
+      <!-- ROW 3: Optional Download Progress + Non-Forced Action Buttons -->
+      <StackPanel Grid.Row="3" Spacing="10" Margin="22,14,22,16">
+
+        <StackPanel Name="DownloadProgressPanel" Spacing="6" IsVisible="False">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Name="DownloadStatusText"
+                       Grid.Column="0"
+                       Text="Baixando instalador..."
+                       FontSize="12"
+                       Foreground="{DynamicResource BrushTextSecondary}" />
+            <TextBlock Name="DownloadPercentText"
+                       Grid.Column="1"
+                       Text="0%"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushAccent}" />
+          </Grid>
+          <ProgressBar Name="DownloadProgressBar"
+                       Minimum="0"
+                       Maximum="100"
+                       Value="0"
+                       Height="4"
+                       Background="{DynamicResource BrushSliderTrack}"
+                       Foreground="{DynamicResource BrushAccent}" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Name="FooterHintText"
+                     Grid.Column="0"
+                     Text="Você decide se quer atualizar."
+                     FontSize="11.5"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     VerticalAlignment="Center" />
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Name="LaterButton"
+                    Classes="ghost-pill"
+                    Height="34"
+                    Content="Agora não"
+                    Click="OnLaterClick" />
+            <Button Name="UpdateNowButton"
+                    Classes="gold-pill"
+                    Height="34"
+                    Content="Atualizar agora"
+                    Click="OnUpdateNowClick"
+                    IsVisible="False" />
+          </StackPanel>
+        </Grid>
+
+      </StackPanel>
+
+    </Grid>
+  </Border>
+</Window>

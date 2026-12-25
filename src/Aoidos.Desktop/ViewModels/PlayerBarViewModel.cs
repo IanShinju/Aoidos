@@ -108,6 +108,9 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     private bool _isShuffle;
 
     [ObservableProperty]
+    private string _shuffleTooltip = "Ordem aleatória: desativada";
+
+    [ObservableProperty]
     private RepeatMode _repeatMode;
 
     [ObservableProperty]
@@ -115,6 +118,9 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _isRepeatOne;
+
+    [ObservableProperty]
+    private string _repeatTooltip = "Repetir: desativado";
 
     [ObservableProperty]
     private bool _isLyricsActive = true;
@@ -300,9 +306,16 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             IsShuffle = _queue.IsShuffle;
+            ShuffleTooltip = IsShuffle ? "Ordem aleatória: ativada" : "Ordem aleatória: desativada";
             RepeatMode = _queue.RepeatMode;
             IsRepeatActive = RepeatMode != RepeatMode.Off;
             IsRepeatOne = RepeatMode == RepeatMode.One;
+            RepeatTooltip = RepeatMode switch
+            {
+                RepeatMode.All => "Repetir: toda a fila",
+                RepeatMode.One => "Repetir: esta faixa (1)",
+                _ => "Repetir: desativado"
+            };
         });
     }
 

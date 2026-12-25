@@ -287,6 +287,37 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             thumb = ExtractThumbnailUrl(dhThumb);
 
         var tracks = ExtractTracksFromBrowse(root);
+        var seen = new HashSet<string>(tracks.Select(t => t.Id), StringComparer.Ordinal);
+        var continuation = ExtractContinuationToken(root);
+        int pages = 0;
+
+        while (!string.IsNullOrWhiteSpace(continuation) && pages++ < 15)
+        {
+            using var nextDoc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+            {
+                ["continuation"] = continuation
+            }, ct).ConfigureAwait(false);
+
+            if (nextDoc is null)
+                break;
+
+            var pageTracks = ExtractTracksFromBrowse(nextDoc.RootElement);
+            int added = 0;
+            foreach (var t in pageTracks)
+            {
+                if (seen.Add(t.Id))
+                {
+                    tracks.Add(t);
+                    added++;
+                }
+            }
+
+            if (added == 0)
+                break;
+
+            continuation = ExtractContinuationToken(nextDoc.RootElement);
+        }
+
         var hash = Math.Abs(playlistId.GetHashCode());
 
         return new Playlist
@@ -326,7 +357,41 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             ["browseId"] = "FEmusic_liked_videos"
         }, ct);
 
-        var tracks = doc is null ? [] : ExtractTracksFromBrowse(doc.RootElement);
+        if (doc is null)
+            return [];
+
+        var tracks = ExtractTracksFromBrowse(doc.RootElement);
+        var seen = new HashSet<string>(tracks.Select(t => t.Id), StringComparer.Ordinal);
+        var continuation = ExtractContinuationToken(doc.RootElement);
+        int pages = 0;
+
+        while (!string.IsNullOrWhiteSpace(continuation) && pages++ < 10)
+        {
+            using var nextDoc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+            {
+                ["continuation"] = continuation
+            }, ct).ConfigureAwait(false);
+
+            if (nextDoc is null)
+                break;
+
+            var pageTracks = ExtractTracksFromBrowse(nextDoc.RootElement);
+            int added = 0;
+            foreach (var t in pageTracks)
+            {
+                if (seen.Add(t.Id))
+                {
+                    tracks.Add(t);
+                    added++;
+                }
+            }
+
+            if (added == 0)
+                break;
+
+            continuation = ExtractContinuationToken(nextDoc.RootElement);
+        }
+
         foreach (var t in tracks) t.IsLiked = true;
         return tracks;
     }
@@ -547,6 +612,35 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    private static string? ExtractContinuationToken(JsonElement root)
+    {
+        foreach (var ncd in FindElementsByKey(root, "nextContinuationData"))
+        {
+            if (ncd.ValueKind == JsonValueKind.Object &&
+                ncd.TryGetProperty("continuation", out var cEl) &&
+                cEl.ValueKind == JsonValueKind.String)
+            {
+                var token = cEl.GetString();
+                if (!string.IsNullOrWhiteSpace(token))
+                    return token;
+            }
+        }
+
+        foreach (var cc in FindElementsByKey(root, "continuationCommand"))
+        {
+            if (cc.ValueKind == JsonValueKind.Object &&
+                cc.TryGetProperty("token", out var tEl) &&
+                tEl.ValueKind == JsonValueKind.String)
+            {
+                var token = tEl.GetString();
+                if (!string.IsNullOrWhiteSpace(token))
+                    return token;
+            }
+        }
+
+        return null;
     }
 
     private List<Track> ExtractTracksFromBrowse(JsonElement root)

@@ -517,6 +517,24 @@
             </Border>
           </StackPanel>
 
+          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
+
+          <!-- Optional Updates & Changelog Window (never forced) -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Atualizações" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="{Binding UpdateSubtitle}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="ghost-pill"
+                    Height="30"
+                    Padding="12,0"
+                    FontSize="12"
+                    Content="Ver novidades"
+                    Command="{Binding OpenUpdateWindowCommand}"
+                    VerticalAlignment="Center" />
+          </Grid>
+
           <!-- Status / Feedback -->
           <TextBlock Text="{Binding ConnectStatusMessage}"
                      FontSize="12"

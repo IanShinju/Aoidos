@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         {
             _vm.PickLocalFolderRequested -= OnPickLocalFolderRequested;
             _vm.CreatePlaylistWindowRequested -= OnCreatePlaylistWindowRequested;
+            _vm.UpdateWindowRequested -= OnUpdateWindowRequested;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -45,6 +46,7 @@ public partial class MainWindow : Window
         {
             _vm.PickLocalFolderRequested += OnPickLocalFolderRequested;
             _vm.CreatePlaylistWindowRequested += OnCreatePlaylistWindowRequested;
+            _vm.UpdateWindowRequested += OnUpdateWindowRequested;
         }
     }
 
@@ -165,6 +167,15 @@ public partial class MainWindow : Window
     {
         _mediaKeyHook?.Dispose();
         _mediaKeyHook = null;
+    }
+
+    private async void OnUpdateWindowRequested(Aoidos.Core.Services.UpdateReleaseInfo? release)
+    {
+        if (_vm is null || !IsVisible)
+            return;
+
+        var win = new UpdateWindow(_vm.UpdateService, release, _vm.DismissUpdateVersion);
+        await win.ShowDialog(this);
     }
 
     private async void OnCreatePlaylistWindowRequested()

@@ -485,27 +485,68 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
 
     private async Task<Playlist?> FetchPathfinderPlaylistAsync(string playlistId, CancellationToken ct)
     {
-        var varsJson = JsonSerializer.Serialize(new
-        {
-            uri = $"spotify:playlist:{playlistId}",
-            offset = 0,
-            limit = 100,
-            enableWatchFeedEntrypoint = false
-        });
+        const int pageSize = 100;
+        const int maxTracks = 2000;
 
-        using var doc = await PostPathfinderAsync("fetchPlaylist", varsJson, FallbackFetchPlaylistHash, ct).ConfigureAwait(false);
-        if (doc is null || !TryGetPath(doc.RootElement, "data", "playlistV2", out var plObj))
+        string name = "Playlist Spotify";
+        string? desc = null;
+        string? thumb = null;
+        int totalCount = int.MaxValue;
+
+        var tracks = new List<Track>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (int offset = 0; offset < totalCount && tracks.Count < maxTracks; offset += pageSize)
+        {
+            var varsJson = JsonSerializer.Serialize(new
+            {
+                uri = $"spotify:playlist:{playlistId}",
+                offset,
+                limit = pageSize,
+                enableWatchFeedEntrypoint = false
+            });
+
+            using var doc = await PostPathfinderAsync("fetchPlaylist", varsJson, FallbackFetchPlaylistHash, ct).ConfigureAwait(false);
+            if (doc is null || !TryGetPath(doc.RootElement, "data", "playlistV2", out var plObj))
+                break;
+
+            if (offset == 0)
+            {
+                if (plObj.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String)
+                    name = nEl.GetString() ?? name;
+                if (plObj.TryGetProperty("description", out var dEl) && dEl.ValueKind == JsonValueKind.String)
+                    desc = dEl.GetString();
+                thumb = ExtractPathfinderImages(plObj);
+            }
+
+            if (plObj.TryGetProperty("content", out var contentEl) &&
+                contentEl.TryGetProperty("totalCount", out var tcEl) &&
+                tcEl.ValueKind == JsonValueKind.Number)
+            {
+                totalCount = tcEl.GetInt32();
+            }
+
+            var pageTracks = ExtractPathfinderTracksAnywhere(plObj, name);
+            if (pageTracks.Count == 0)
+                break;
+
+            int addedThisPage = 0;
+            foreach (var t in pageTracks)
+            {
+                if (seen.Add(t.Id))
+                {
+                    tracks.Add(t);
+                    addedThisPage++;
+                }
+            }
+
+            if (pageTracks.Count < pageSize || addedThisPage == 0)
+                break;
+        }
+
+        if (tracks.Count == 0 && totalCount == int.MaxValue)
             return null;
 
-        var name = plObj.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String
-            ? nEl.GetString() ?? "Playlist Spotify"
-            : "Playlist Spotify";
-        var desc = plObj.TryGetProperty("description", out var dEl) && dEl.ValueKind == JsonValueKind.String
-            ? dEl.GetString()
-            : null;
-        var thumb = ExtractPathfinderImages(plObj);
-
-        var tracks = ExtractPathfinderTracksAnywhere(plObj, name);
         var hash = Math.Abs(playlistId.GetHashCode());
 
         return new Playlist

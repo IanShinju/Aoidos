@@ -107,21 +107,29 @@
                   IsEnabled="{Binding HasTrack}">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12">
           <!-- Shuffle -->
-          <Button Classes="icon-btn"
+          <Button Classes="icon-btn toggle-icon-btn"
                   Classes.active="{Binding IsShuffle}"
-                  Width="30"
-                  Height="30"
+                  Width="34"
+                  Height="32"
+                  HorizontalContentAlignment="Stretch"
+                  VerticalContentAlignment="Stretch"
                   Command="{Binding ToggleShuffleCommand}"
-                  ToolTip.Tip="Ordem aleatória">
+                  ToolTip.Tip="{Binding ShuffleTooltip}">
             <Grid>
-              <PathIcon Data="{StaticResource IconShuffle}" Width="15" Height="15" />
-              <Ellipse Width="4"
-                       Height="4"
-                       Fill="{DynamicResource BrushAccent}"
-                       VerticalAlignment="Bottom"
-                       HorizontalAlignment="Center"
-                       Margin="0,0,0,1"
-                       IsVisible="{Binding IsShuffle}" />
+              <PathIcon Data="{StaticResource IconShuffle}"
+                        Width="15"
+                        Height="15"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Margin="0,0,0,2" />
+              <Border Width="10"
+                      Height="2"
+                      CornerRadius="1"
+                      Background="{DynamicResource BrushAccent}"
+                      VerticalAlignment="Bottom"
+                      HorizontalAlignment="Center"
+                      Margin="0,0,0,3"
+                      IsVisible="{Binding IsShuffle}" />
             </Grid>
           </Button>
 
@@ -163,28 +171,44 @@
           </Button>
 
           <!-- Repeat -->
-          <Button Classes="icon-btn"
+          <Button Classes="icon-btn toggle-icon-btn"
                   Classes.active="{Binding IsRepeatActive}"
-                  Width="30"
-                  Height="30"
+                  Width="34"
+                  Height="32"
+                  HorizontalContentAlignment="Stretch"
+                  VerticalContentAlignment="Stretch"
                   Command="{Binding CycleRepeatCommand}"
-                  ToolTip.Tip="Repetir">
+                  ToolTip.Tip="{Binding RepeatTooltip}">
             <Grid>
-              <PathIcon Data="{StaticResource IconRepeat}" Width="15" Height="15" />
-              <TextBlock Text="1"
-                         FontSize="8.5"
-                         FontWeight="Bold"
-                         Foreground="{DynamicResource BrushAccent}"
-                         HorizontalAlignment="Center"
-                         VerticalAlignment="Center"
-                         IsVisible="{Binding IsRepeatOne}" />
-              <Ellipse Width="4"
-                       Height="4"
-                       Fill="{DynamicResource BrushAccent}"
-                       VerticalAlignment="Bottom"
-                       HorizontalAlignment="Center"
-                       Margin="0,0,0,1"
-                       IsVisible="{Binding IsRepeatActive}" />
+              <PathIcon Data="{StaticResource IconRepeat}"
+                        Width="15"
+                        Height="15"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Margin="0,0,0,2" />
+              <Border Width="13"
+                      Height="13"
+                      CornerRadius="999"
+                      Background="{DynamicResource BrushAccent}"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Top"
+                      Margin="0,1,1,0"
+                      IsVisible="{Binding IsRepeatOne}">
+                <TextBlock Text="1"
+                           FontSize="8.5"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource BrushOnAccent}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+              </Border>
+              <Border Width="10"
+                      Height="2"
+                      CornerRadius="1"
+                      Background="{DynamicResource BrushAccent}"
+                      VerticalAlignment="Bottom"
+                      HorizontalAlignment="Center"
+                      Margin="0,0,0,3"
+                      IsVisible="{Binding IsRepeatActive}" />
             </Grid>
           </Button>
         </StackPanel>
@@ -223,9 +247,9 @@
                   VerticalAlignment="Center"
                   Spacing="6">
 
-        <Button Classes="icon-btn"
+        <Button Classes="icon-btn toggle-icon-btn"
                 Classes.active="{Binding IsEqualizerActive}"
-                Width="30"
+                Width="32"
                 Height="30"
                 Command="{Binding ToggleEqualizerCommand}"
                 ToolTip.Tip="Equalizador e normalização de volume">

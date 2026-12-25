@@ -38,8 +38,11 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Publish Aoidos Desktop (${{ matrix.rid }})
+        shell: pwsh
         run: |
-          dotnet publish src/Aoidos.Desktop/Aoidos.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o publish/${{ matrix.rid }}
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          if ([string]::IsNullOrWhiteSpace($ver) -or $ver -eq 'main') { $ver = '0.7.0' }
+          dotnet publish src/Aoidos.Desktop/Aoidos.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:Version=$ver -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o publish/${{ matrix.rid }}
 
       - name: Publish Windows AuthHelper (Windows only)
         if: matrix.rid == 'win-x64'
