@@ -37,6 +37,33 @@ public sealed class LocalMusicProvider : IMusicSourceProvider
         _scanned = false;
     }
 
+    public string? TryFindMatchingLocalFile(string title, string artist)
+    {
+        if (!_scanned && _prefs.LocalMusicFolders.Count == 0)
+            return null;
+
+        EnsureScanned();
+        if (_tracks.Count == 0)
+            return null;
+
+        var cleanTitle = title.Trim();
+        var cleanArtist = artist.Split([',', '&', '•'], StringSplitOptions.TrimEntries)[0];
+
+        foreach (var t in _tracks)
+        {
+            if (!string.IsNullOrEmpty(t.LocalFilePath) &&
+                t.Title.Equals(cleanTitle, StringComparison.OrdinalIgnoreCase) &&
+                (string.IsNullOrWhiteSpace(cleanArtist) ||
+                 t.Artist.Contains(cleanArtist, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (File.Exists(t.LocalFilePath))
+                    return t.LocalFilePath;
+            }
+        }
+
+        return null;
+    }
+
     private void EnsureScanned()
     {
         if (_scanned)

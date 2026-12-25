@@ -5,7 +5,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Transformation;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 
 namespace Aoidos.Desktop.Views;
 
@@ -13,6 +15,7 @@ public partial class MainWindow : Window
 {
     private WindowsMediaKeyHook? _mediaKeyHook;
     private MainWindowViewModel? _vm;
+    private bool _splashStarted;
 
     public bool AllowActualClose { get; set; }
 
@@ -51,6 +54,86 @@ public partial class MainWindow : Window
                 () => { if (vm.PlayerBar.IsPlaying) vm.PlayerBar.TogglePlayPauseCommand.Execute(null); });
             _mediaKeyHook.Attach();
         }
+
+        if (!_splashStarted)
+        {
+            _splashStarted = true;
+            _ = RunStartupSplashAsync();
+        }
+    }
+
+    private async Task RunStartupSplashAsync()
+    {
+        if (StartupSplashOverlay is null)
+            return;
+
+        try
+        {
+            // Beat 1: Thin Warm Sand horizon line draws smoothly from center
+            await Task.Delay(50);
+            Dispatcher.UIThread.Post(() =>
+            {
+                SplashHairline.Width = 44;
+                SplashHairline.Opacity = 0.50;
+            });
+
+            // Beat 2: Intact M1 emblem breathes softly into focus
+            await Task.Delay(140);
+            Dispatcher.UIThread.Post(() =>
+            {
+                SplashEmblem.Opacity = 1;
+                SplashEmblem.RenderTransform = TransformOperations.Parse("translateY(0px) scale(1)");
+            });
+
+            // Beat 3: Clean tracked wordmark fades in quietly beneath the horizon
+            await Task.Delay(210);
+            Dispatcher.UIThread.Post(() =>
+            {
+                SplashWordmark.Opacity = 0.92;
+                SplashWordmark.RenderTransform = TransformOperations.Parse("translateY(0px)");
+            });
+
+            // Hold calmly until initial catalog is ready (min ~1.05s, max ~2.8s cap)
+            var minHold = Task.Delay(720);
+            var catalogReady = WaitForInitialCatalogAsync(2400);
+            await Task.WhenAll(minHold, catalogReady);
+
+            // Pure cross-fade dissolve straight into the loaded workspace
+            Dispatcher.UIThread.Post(() =>
+            {
+                StartupSplashOverlay.IsHitTestVisible = false;
+                StartupSplashOverlay.Opacity = 0;
+            });
+
+            await Task.Delay(440);
+            Dispatcher.UIThread.Post(() => StartupSplashOverlay.IsVisible = false);
+        }
+        catch
+        {
+            Dispatcher.UIThread.Post(() => StartupSplashOverlay.IsVisible = false);
+        }
+    }
+
+    private Task WaitForInitialCatalogAsync(int maxWaitMs)
+    {
+        if (_vm is null || _vm.IsInitialCatalogReady)
+            return Task.CompletedTask;
+
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnReady() => tcs.TrySetResult();
+
+        _vm.InitialCatalogReady += OnReady;
+        if (_vm.IsInitialCatalogReady)
+        {
+            _vm.InitialCatalogReady -= OnReady;
+            return Task.CompletedTask;
+        }
+
+        return Task.WhenAny(tcs.Task, Task.Delay(maxWaitMs)).ContinueWith(_ =>
+        {
+            if (_vm is not null)
+                _vm.InitialCatalogReady -= OnReady;
+        }, TaskScheduler.Default);
     }
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
@@ -130,6 +213,13 @@ public partial class MainWindow : Window
             if (vmModal.IsEqualizerModalOpen)
             {
                 vmModal.CloseEqualizerModalCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (vmModal.IsCreatePlaylistModalOpen)
+            {
+                vmModal.CloseCreatePlaylistModalCommand.Execute(null);
                 e.Handled = true;
                 return;
             }

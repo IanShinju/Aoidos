@@ -39,7 +39,7 @@
               <Button Classes="quick-pick-card"
                       Command="{Binding PlayCommand}"
                       Margin="0,0,12,4">
-                <Grid ColumnDefinitions="54,*,34,42">
+                <Grid ColumnDefinitions="54,*,22,30,40">
                   <Grid Grid.Column="0" Width="44" Height="44" HorizontalAlignment="Left">
                     <controls:CoverArtControl Width="44"
                                               Height="44"
@@ -80,7 +80,14 @@
                                TextTrimming="CharacterEllipsis" />
                   </StackPanel>
 
-                  <Button Grid.Column="2"
+                  <Panel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                    <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                    <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                    <PathIcon Data="{StaticResource IconSourceLocal}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                    <PathIcon Data="{StaticResource IconSourceAudius}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceAudius}" Opacity="0.78" IsVisible="{Binding IsAudiusSource}" />
+                  </Panel>
+
+                  <Button Grid.Column="3"
                           Classes="icon-btn"
                           Width="28"
                           Height="28"
@@ -99,7 +106,7 @@
                     </Panel>
                   </Button>
 
-                  <TextBlock Grid.Column="3"
+                  <TextBlock Grid.Column="4"
                              Text="{Binding DurationFormatted}"
                              FontSize="11.5"
                              Foreground="{DynamicResource BrushTextMuted}"
@@ -220,7 +227,7 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:TrackRowViewModel">
               <Button Classes="track-row" Command="{Binding PlayCommand}">
-                <Grid ColumnDefinitions="32,48,*,90,36,46">
+                <Grid ColumnDefinitions="32,48,*,24,78,34,46">
                   <TextBlock Grid.Column="0"
                              Text="{Binding RankLabel}"
                              FontSize="12"
@@ -268,14 +275,21 @@
                                TextTrimming="CharacterEllipsis" />
                   </StackPanel>
 
-                  <TextBlock Grid.Column="3"
+                  <Panel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                    <PathIcon Data="{StaticResource IconSourceSpotify}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                    <PathIcon Data="{StaticResource IconSourceYouTube}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                    <PathIcon Data="{StaticResource IconSourceLocal}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                    <PathIcon Data="{StaticResource IconSourceAudius}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceAudius}" Opacity="0.78" IsVisible="{Binding IsAudiusSource}" />
+                  </Panel>
+
+                  <TextBlock Grid.Column="4"
                              Text="{Binding PlayCountLabel}"
                              FontSize="11.5"
                              Foreground="{DynamicResource BrushTextMuted}"
                              HorizontalAlignment="Right"
                              VerticalAlignment="Center" />
 
-                  <Button Grid.Column="4"
+                  <Button Grid.Column="5"
                           Classes="icon-btn"
                           Width="30"
                           Height="30"
@@ -294,7 +308,7 @@
                     </Panel>
                   </Button>
 
-                  <TextBlock Grid.Column="5"
+                  <TextBlock Grid.Column="6"
                              Text="{Binding DurationFormatted}"
                              FontSize="11.5"
                              Foreground="{DynamicResource BrushTextMuted}"

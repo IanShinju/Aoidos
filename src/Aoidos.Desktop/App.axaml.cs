@@ -41,7 +41,8 @@ public partial class App : Application
             var preferences = prefsStore.Load();
             var router = new MusicProviderRouter(preferences, prefsStore);
             var lyrics = new LrcLibLyricsProvider();
-            var audio = new YouTubeAudioEngine();
+            var audio = new YouTubeAudioEngine((track, skipYt, ct) =>
+                router.ResolvePlaybackFallbackAsync(track, skipYt, ct));
             var queue = new PlaybackQueueManager(
                 audio,
                 (seed, ct) => router.GetUpNextRadioAsync(seed, ct),

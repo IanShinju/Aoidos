@@ -48,7 +48,7 @@
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:TrackRowViewModel">
           <Button Classes="track-row" Command="{Binding PlayCommand}">
-            <Grid ColumnDefinitions="36,50,*,*,96,42,50">
+            <Grid ColumnDefinitions="36,50,*,*,24,84,38,50">
               <TextBlock Grid.Column="0"
                          Text="{Binding RankLabel}"
                          FontSize="12"
@@ -103,14 +103,21 @@
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
 
-              <TextBlock Grid.Column="4"
+              <Panel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                <PathIcon Data="{StaticResource IconSourceSpotify}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                <PathIcon Data="{StaticResource IconSourceYouTube}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                <PathIcon Data="{StaticResource IconSourceLocal}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                <PathIcon Data="{StaticResource IconSourceAudius}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceAudius}" Opacity="0.78" IsVisible="{Binding IsAudiusSource}" />
+              </Panel>
+
+              <TextBlock Grid.Column="5"
                          Text="{Binding PlayCountLabel}"
                          FontSize="11.5"
                          Foreground="{DynamicResource BrushTextMuted}"
                          HorizontalAlignment="Right"
                          VerticalAlignment="Center" />
 
-              <Button Grid.Column="5"
+              <Button Grid.Column="6"
                       Classes="icon-btn"
                       Width="30"
                       Height="30"
@@ -129,7 +136,7 @@
                 </Panel>
               </Button>
 
-              <TextBlock Grid.Column="6"
+              <TextBlock Grid.Column="7"
                          Text="{Binding DurationFormatted}"
                          FontSize="11.5"
                          Foreground="{DynamicResource BrushTextMuted}"

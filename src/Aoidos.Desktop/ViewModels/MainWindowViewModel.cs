@@ -38,6 +38,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _prefsStore = prefsStore;
         _minimizeToTray = preferences.MinimizeToTray;
         _autoplayRadio = preferences.AutoplayRadio;
+        _spotifyClientIdInput = !string.IsNullOrWhiteSpace(preferences.SpotifyClientId)
+            ? preferences.SpotifyClientId
+            : (router.Spotify.SavedClientId ?? string.Empty);
 
         Equalizer = new EqualizerViewModel(engine, preferences, prefsStore);
         LyricsPanel = new LyricsPanelViewModel(engine, queue, lyricsProvider, preferences);
@@ -114,6 +117,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public event Action? MiniPlayerToggleRequested;
     public event Action? PickLocalFolderRequested;
+    public event Action? InitialCatalogReady;
+    public bool IsInitialCatalogReady { get; private set; }
 
     [ObservableProperty]
     private ViewModelBase _currentViewModel;
@@ -156,10 +161,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _isAccountConnected;
 
     [ObservableProperty]
+    private bool _isSpotifyConnected;
+
+    [ObservableProperty]
     private bool _isActiveSourceReady;
 
     [ObservableProperty]
-    private bool _isYouTubeSourceActive = true;
+    private bool _isUnifiedSourceActive = true;
+
+    [ObservableProperty]
+    private bool _isYouTubeSourceActive;
+
+    [ObservableProperty]
+    private bool _isSpotifySourceActive;
 
     [ObservableProperty]
     private bool _isLocalSourceActive;
@@ -168,13 +182,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _isAudiusSourceActive;
 
     [ObservableProperty]
-    private string _accountStatusText = "Fontes · Conectar";
+    private string _accountStatusText = "Hub · Conectar";
 
     [ObservableProperty]
     private string _youTubeAccountSubtitle = "Conecte com sua conta Google";
 
     [ObservableProperty]
+    private string _spotifyAccountSubtitle = "Conecte para trazer playlists e mais ouvidas";
+
+    [ObservableProperty]
     private string _localSourceSubtitle = "Pastas do PC (FLAC, MP3, M4A, Opus)";
+
+    [ObservableProperty]
+    private bool _showSpotifyConnectForm;
+
+    [ObservableProperty]
+    private string _spotifyClientIdInput = string.Empty;
+
+    public string SpotifyRedirectUri => Aoidos.Core.Spotify.SpotifyMusicProvider.RedirectUri;
 
     [ObservableProperty]
     private bool _minimizeToTray = true;
@@ -187,6 +212,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _isEqualizerModalOpen;
+
+    [ObservableProperty]
+    private bool _isCreatePlaylistModalOpen;
+
+    [ObservableProperty]
+    private string _newPlaylistName = string.Empty;
+
+    [ObservableProperty]
+    private string _importPlaylistUrl = string.Empty;
+
+    [ObservableProperty]
+    private bool _isImportingPlaylist;
+
+    [ObservableProperty]
+    private string? _createPlaylistStatusMessage;
 
     [ObservableProperty]
     private bool _showManualCookieInput;
@@ -241,8 +281,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public async Task InitializeAsync()
     {
-        await _router.YouTube.ValidateSavedSessionOnStartupAsync();
-        await ReloadAllCatalogAsync(autoStartQueue: false);
+        try
+        {
+            await Task.WhenAll(
+                _router.YouTube.ValidateSavedSessionOnStartupAsync(),
+                _router.Spotify.ValidateSavedSessionOnStartupAsync());
+            await ReloadAllCatalogAsync(autoStartQueue: false);
+        }
+        finally
+        {
+            IsInitialCatalogReady = true;
+            InitialCatalogReady?.Invoke();
+        }
     }
 
     public async Task AddLocalFolderAndSwitchAsync(string folderPath)
@@ -278,14 +328,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void SyncAccountLabels()
     {
         IsAccountConnected = _router.YouTube.IsConnected;
+        IsSpotifyConnected = _router.Spotify.IsConnected;
         IsActiveSourceReady = _router.IsActiveSourceReady;
+        IsUnifiedSourceActive = _router.IsUnifiedMode;
         IsYouTubeSourceActive = _router.ActiveSourceId == "youtube-music";
+        IsSpotifySourceActive = _router.ActiveSourceId == "spotify";
         IsLocalSourceActive = _router.ActiveSourceId == "local";
         IsAudiusSourceActive = _router.ActiveSourceId == "audius";
         AccountStatusText = _router.ActiveSourceBadge;
         YouTubeAccountSubtitle = _router.YouTube.IsConnected
             ? $"Conectado · {_router.YouTube.AccountDisplayName}"
             : "Conecte com sua conta Google";
+        SpotifyAccountSubtitle = _router.Spotify.IsConnected
+            ? $"Conectado · {_router.Spotify.AccountDisplayName}"
+            : "Playlists, curtidas e mais ouvidas";
         LocalSourceSubtitle = _router.Local.Subtitle;
     }
 
@@ -298,7 +354,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ConnectStatusMessage = null;
         HasConnectError = false;
         ShowManualCookieInput = false;
+        ShowSpotifyConnectForm = false;
         IsEqualizerModalOpen = false;
+        IsCreatePlaylistModalOpen = false;
         IsConnectModalOpen = true;
     }
 
@@ -314,6 +372,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void ToggleEqualizerModal()
     {
         IsConnectModalOpen = false;
+        IsCreatePlaylistModalOpen = false;
         IsEqualizerModalOpen = !IsEqualizerModalOpen;
     }
 
@@ -324,12 +383,155 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void OpenCreatePlaylistModal()
+    {
+        IsConnectModalOpen = false;
+        IsEqualizerModalOpen = false;
+        NewPlaylistName = string.Empty;
+        ImportPlaylistUrl = string.Empty;
+        CreatePlaylistStatusMessage = null;
+        IsCreatePlaylistModalOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseCreatePlaylistModal()
+    {
+        IsCreatePlaylistModalOpen = false;
+        CreatePlaylistStatusMessage = null;
+    }
+
+    [RelayCommand]
+    private async Task CreateOrImportPlaylistAsync()
+    {
+        if (IsImportingPlaylist)
+            return;
+
+        IsImportingPlaylist = true;
+        CreatePlaylistStatusMessage = string.IsNullOrWhiteSpace(ImportPlaylistUrl)
+            ? "Criando playlist..."
+            : "Importando faixas do link...";
+
+        try
+        {
+            var result = await _router.CreateOrImportPlaylistAsync(NewPlaylistName, ImportPlaylistUrl);
+            CreatePlaylistStatusMessage = result.Message;
+
+            if (!result.Success || result.Playlist is null)
+                return;
+
+            await RefreshSidebarPlaylistsAsync();
+            await HomeViewModel.LoadAsync();
+            IsCreatePlaylistModalOpen = false;
+            await OpenPlaylistAsync(result.Playlist);
+        }
+        finally
+        {
+            IsImportingPlaylist = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task SelectUnifiedSourceAsync()
+    {
+        _router.SelectSource("unified");
+        await ReloadAllCatalogAsync(autoStartQueue: false);
+        NavigateHome();
+        IsConnectModalOpen = false;
+    }
+
+    [RelayCommand]
     private async Task SelectYouTubeSourceAsync()
     {
         _router.SelectSource("youtube-music");
         await ReloadAllCatalogAsync(autoStartQueue: false);
         NavigateHome();
         IsConnectModalOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectSpotifySourceAsync()
+    {
+        _router.SelectSource("spotify");
+        await ReloadAllCatalogAsync(autoStartQueue: false);
+        NavigateHome();
+        IsConnectModalOpen = false;
+    }
+
+    [RelayCommand]
+    private void ToggleSpotifyConnectForm() => _ = ConnectSpotifyAsync();
+
+    [RelayCommand]
+    private async Task ConnectSpotifyAsync()
+    {
+        if (IsConnecting)
+            return;
+
+        var helperPath = FindAuthHelperExecutable();
+        if (helperPath is null)
+        {
+            HasConnectError = true;
+            ConnectStatusMessage = "Helper de login não encontrado junto ao Aoidos.exe.";
+            return;
+        }
+
+        IsConnecting = true;
+        HasConnectError = false;
+        ConnectStatusMessage = "Aguardando login na janela do Spotify...";
+
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = helperPath,
+                Arguments = "--spotify",
+                UseShellExecute = true
+            });
+
+            if (proc is null)
+            {
+                HasConnectError = true;
+                ConnectStatusMessage = "Não foi possível abrir a janela de login do Spotify.";
+                return;
+            }
+
+            await proc.WaitForExitAsync();
+            if (proc.ExitCode != 0)
+            {
+                ConnectStatusMessage = "Login do Spotify cancelado.";
+                return;
+            }
+
+            var result = await _router.Spotify.ReloadSavedSessionAsync();
+            if (!result.Success)
+            {
+                HasConnectError = true;
+                ConnectStatusMessage = result.ErrorMessage ?? "Não foi possível validar a sessão do Spotify.";
+                return;
+            }
+
+            _router.SelectSource("unified");
+            ConnectStatusMessage = $"Spotify conectado ({result.DisplayName}) · Hub Unificado ativo!";
+            await ReloadAllCatalogAsync(autoStartQueue: false);
+            NavigateHome();
+            IsConnectModalOpen = false;
+        }
+        catch (Exception ex)
+        {
+            HasConnectError = true;
+            ConnectStatusMessage = $"Erro ao abrir login do Spotify: {ex.Message}";
+        }
+        finally
+        {
+            IsConnecting = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task DisconnectSpotifyAsync()
+    {
+        _router.Spotify.Disconnect();
+        await ReloadAllCatalogAsync(autoStartQueue: false);
+        NavigateHome();
     }
 
     [RelayCommand]

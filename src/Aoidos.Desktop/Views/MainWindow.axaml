@@ -222,10 +222,11 @@
 
     </Grid>
 
-    <!-- Inline Modal Overlay 1: Multi-Source Switcher & Preferences -->
+    <!-- Inline Modal Overlay 1: Multi-Source Hub & Preferences -->
     <Grid Background="#B806080B"
           IsVisible="{Binding IsConnectModalOpen}">
-      <Border Width="456"
+      <Border Width="484"
+              MaxHeight="740"
               VerticalAlignment="Center"
               HorizontalAlignment="Center"
               Background="{DynamicResource BrushOverlayBg}"
@@ -233,7 +234,8 @@
               BorderThickness="1"
               CornerRadius="4"
               Padding="22">
-        <StackPanel Spacing="14">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="13">
 
           <!-- Header -->
           <Grid ColumnDefinitions="*,Auto">
@@ -252,11 +254,41 @@
             </Button>
           </Grid>
 
+          <!-- Mode 0: Unified Hub (YouTube Music + Spotify + Local together) -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsUnifiedSourceActive}" />
+                <TextBlock Text="Hub Unificado" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+              </StackPanel>
+              <TextBlock Text="Mistura Spotify, YouTube Music e Local num único feed com fallback automático" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="10,0,0,0">
+              <Button Classes="gold-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="Ativar"
+                      Command="{Binding SelectUnifiedSourceCommand}"
+                      IsVisible="{Binding !IsUnifiedSourceActive}" />
+              <TextBlock Text="Ativo"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource BrushSecondaryAccent}"
+                         VerticalAlignment="Center"
+                         Margin="4,0"
+                         IsVisible="{Binding IsUnifiedSourceActive}" />
+            </StackPanel>
+          </Grid>
+
+          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
+
           <!-- Source 1: YouTube Music -->
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
               <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsYouTubeSourceActive}" />
+                <PathIcon Data="{StaticResource IconSourceYouTube}" Width="13" Height="13" Foreground="{DynamicResource BrushSourceYouTube}" VerticalAlignment="Center" />
                 <TextBlock Text="YouTube Music" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
               </StackPanel>
               <TextBlock Text="{Binding YouTubeAccountSubtitle}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" />
@@ -265,9 +297,9 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Button Classes="ghost-pill"
                       Height="30"
-                      Padding="12,0"
+                      Padding="10,0"
                       FontSize="12"
-                      Content="Usar"
+                      Content="Só YT"
                       Command="{Binding SelectYouTubeSourceCommand}"
                       IsVisible="{Binding !IsYouTubeSourceActive}" />
               <Button Classes="gold-pill"
@@ -283,6 +315,42 @@
                       Content="Sair"
                       Command="{Binding DisconnectAccountCommand}"
                       IsVisible="{Binding IsAccountConnected}" />
+            </StackPanel>
+          </Grid>
+
+          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
+
+          <!-- Source 2: Spotify (1-Click Disposable Sign-In, Zero Client ID) -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <PathIcon Data="{StaticResource IconSourceSpotify}" Width="13" Height="13" Foreground="{DynamicResource BrushSourceSpotify}" VerticalAlignment="Center" />
+                <TextBlock Text="Spotify" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              </StackPanel>
+              <TextBlock Text="{Binding SpotifyAccountSubtitle}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="ghost-pill"
+                      Height="30"
+                      Padding="10,0"
+                      FontSize="12"
+                      Content="Só SP"
+                      Command="{Binding SelectSpotifySourceCommand}"
+                      IsVisible="{Binding IsSpotifyConnected}" />
+              <Button Classes="gold-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="Conectar"
+                      Command="{Binding ConnectSpotifyCommand}"
+                      IsEnabled="{Binding !IsConnecting}"
+                      IsVisible="{Binding !IsSpotifyConnected}" />
+              <Button Classes="text-link"
+                      FontSize="12"
+                      Content="Sair"
+                      Command="{Binding DisconnectSpotifyCommand}"
+                      IsVisible="{Binding IsSpotifyConnected}" />
             </StackPanel>
           </Grid>
 
@@ -431,6 +499,7 @@
           </StackPanel>
 
         </StackPanel>
+        </ScrollViewer>
       </Border>
     </Grid>
 
@@ -534,6 +603,159 @@
         </StackPanel>
       </Border>
     </Grid>
+
+    <!-- Inline Modal Overlay 3: Create Playlist or Import Spotify / YouTube Link -->
+    <Grid Background="#B806080B"
+          IsVisible="{Binding IsCreatePlaylistModalOpen}">
+      <Border Width="456"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center"
+              Background="{DynamicResource BrushOverlayBg}"
+              BorderBrush="{DynamicResource BrushBorderDefault}"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="22">
+        <StackPanel Spacing="14">
+
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="Nova playlist"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Classes="icon-btn"
+                    Width="28"
+                    Height="28"
+                    Command="{Binding CloseCreatePlaylistModalCommand}">
+              <PathIcon Data="{StaticResource IconClear}" Width="12" Height="12" />
+            </Button>
+          </Grid>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Nome da playlist (opcional ao importar link)"
+                       FontSize="12"
+                       Foreground="{DynamicResource BrushTextSecondary}" />
+            <TextBox Text="{Binding NewPlaylistName, Mode=TwoWay}"
+                     Watermark="Ex.: Foco noturno, Favoritas..."
+                     Background="{DynamicResource BrushCanvasBg}"
+                     BorderBrush="{DynamicResource BrushBorderDefault}"
+                     BorderThickness="1"
+                     CornerRadius="4"
+                     Foreground="{DynamicResource BrushTextPrimary}"
+                     FontSize="13"
+                     Padding="10,8" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Importar link do Spotify ou YouTube Music (opcional)"
+                       FontSize="12"
+                       Foreground="{DynamicResource BrushTextSecondary}" />
+            <TextBox Text="{Binding ImportPlaylistUrl, Mode=TwoWay}"
+                     Watermark="https://open.spotify.com/playlist/... ou music.youtube.com/playlist?list=..."
+                     Background="{DynamicResource BrushCanvasBg}"
+                     BorderBrush="{DynamicResource BrushBorderDefault}"
+                     BorderThickness="1"
+                     CornerRadius="4"
+                     Foreground="{DynamicResource BrushTextPrimary}"
+                     FontSize="12.5"
+                     Padding="10,8" />
+            <TextBlock Text="Traz automaticamente todas as faixas e toca usando sua redundância de áudio (Local → YouTube → Audius)."
+                       FontSize="11"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <TextBlock Text="{Binding CreatePlaylistStatusMessage}"
+                     FontSize="12"
+                     Foreground="{DynamicResource BrushSecondaryAccent}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding CreatePlaylistStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+            <Button Classes="ghost-pill"
+                    Height="32"
+                    Content="Cancelar"
+                    Command="{Binding CloseCreatePlaylistModalCommand}" />
+            <Button Classes="gold-pill"
+                    Height="32"
+                    Content="Criar / Importar"
+                    Command="{Binding CreateOrImportPlaylistCommand}"
+                    IsEnabled="{Binding !IsImportingPlaylist}" />
+          </StackPanel>
+
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Minimal Architectural Startup Splash (calm M1 emblem + horizon hairline fade) -->
+    <Border Name="StartupSplashOverlay"
+            Background="{DynamicResource BrushCanvasBg}"
+            Opacity="1"
+            IsVisible="True">
+      <Border.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.42" Easing="CubicEaseOut" />
+        </Transitions>
+      </Border.Transitions>
+
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="16">
+
+        <!-- Intact M1 Mark: calm vertical breath into focus -->
+        <PathIcon Name="SplashEmblem"
+                  Data="{StaticResource IconBrandAoidos}"
+                  Width="52"
+                  Height="52"
+                  Foreground="{DynamicResource BrushAccent}"
+                  Opacity="0"
+                  RenderTransform="translateY(6px) scale(0.95)"
+                  HorizontalAlignment="Center">
+          <PathIcon.Transitions>
+            <Transitions>
+              <DoubleTransition Property="Opacity" Duration="0:0:0.56" Easing="CubicEaseOut" />
+              <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.62" Easing="CubicEaseOut" />
+            </Transitions>
+          </PathIcon.Transitions>
+        </PathIcon>
+
+        <!-- Razor-thin Warm Sand horizon hairline drawing quietly from center -->
+        <Border Name="SplashHairline"
+                Width="0"
+                Height="1"
+                Background="{DynamicResource BrushAccent}"
+                Opacity="0"
+                HorizontalAlignment="Center">
+          <Border.Transitions>
+            <Transitions>
+              <DoubleTransition Property="Width" Duration="0:0:0.52" Easing="CubicEaseOut" />
+              <DoubleTransition Property="Opacity" Duration="0:0:0.45" Easing="CubicEaseOut" />
+            </Transitions>
+          </Border.Transitions>
+        </Border>
+
+        <!-- Refined Minimal Wordmark -->
+        <TextBlock Name="SplashWordmark"
+                   Text="AOIDOS"
+                   FontSize="13.5"
+                   FontWeight="Medium"
+                   LetterSpacing="6.5"
+                   Foreground="{DynamicResource BrushTextPrimary}"
+                   HorizontalAlignment="Center"
+                   Opacity="0"
+                   RenderTransform="translateY(5px)">
+          <TextBlock.Transitions>
+            <Transitions>
+              <DoubleTransition Property="Opacity" Duration="0:0:0.48" Easing="CubicEaseOut" />
+              <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.52" Easing="CubicEaseOut" />
+            </Transitions>
+          </TextBlock.Transitions>
+        </TextBlock>
+
+      </StackPanel>
+    </Border>
 
   </Grid>
 </Window>

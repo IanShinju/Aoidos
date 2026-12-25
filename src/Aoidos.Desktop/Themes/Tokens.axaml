@@ -91,6 +91,10 @@
   <SolidColorBrush x:Key="BrushLikeActive" Color="{StaticResource ColorLikeActive}" />
   <SolidColorBrush x:Key="BrushSuccess" Color="{StaticResource ColorSuccess}" />
   <SolidColorBrush x:Key="BrushDangerHover" Color="{StaticResource ColorDangerHover}" />
+  <SolidColorBrush x:Key="BrushSourceSpotify" Color="#6BBF8E" />
+  <SolidColorBrush x:Key="BrushSourceYouTube" Color="#D4A574" />
+  <SolidColorBrush x:Key="BrushSourceLocal" Color="#8FA4BC" />
+  <SolidColorBrush x:Key="BrushSourceAudius" Color="#A49BBF" />
 
   <SolidColorBrush x:Key="BrushPlayFabBg" Color="{StaticResource ColorPlayFabBg}" />
   <SolidColorBrush x:Key="BrushPlayFabBgHover" Color="{StaticResource ColorPlayFabBgHover}" />

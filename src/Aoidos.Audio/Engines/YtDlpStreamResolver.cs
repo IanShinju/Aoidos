@@ -39,14 +39,23 @@ public sealed class YtDlpStreamResolver
 
     public string CacheDirectory => _cacheDir;
 
+    public static string SanitizeCacheKey(string rawId)
+    {
+        var sb = new StringBuilder(rawId.Length);
+        foreach (var ch in rawId)
+            sb.Append(char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_');
+        return sb.ToString();
+    }
+
     public string? TryGetCachedFile(string videoId)
     {
         if (string.IsNullOrWhiteSpace(videoId))
             return null;
 
+        var safeId = SanitizeCacheKey(videoId);
         foreach (var ext in new[] { "m4a", "mp4", "mp3", "webm", "opus" })
         {
-            var path = Path.Combine(_cacheDir, $"{videoId}.{ext}");
+            var path = Path.Combine(_cacheDir, $"{safeId}.{ext}");
             if (File.Exists(path) && new FileInfo(path).Length > 16_384)
             {
                 try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); } catch { }
@@ -59,9 +68,10 @@ public sealed class YtDlpStreamResolver
 
     public void InvalidateCache(string videoId)
     {
+        var safeId = SanitizeCacheKey(videoId);
         foreach (var ext in new[] { "m4a", "mp4", "mp3", "webm", "opus" })
         {
-            var path = Path.Combine(_cacheDir, $"{videoId}.{ext}");
+            var path = Path.Combine(_cacheDir, $"{safeId}.{ext}");
             if (File.Exists(path))
             {
                 try { File.Delete(path); } catch { }
@@ -83,12 +93,32 @@ public sealed class YtDlpStreamResolver
         if (cached is not null)
             return Task.FromResult(cached);
 
-        // Deduplicate: if preloader is already downloading this exact track, await the same task!
-        var sharedTask = _inFlight.GetOrAdd(videoId, id => DownloadInternalAsync(id, onStatus));
+        var safeId = SanitizeCacheKey(videoId);
+        var sharedTask = _inFlight.GetOrAdd(safeId, _ => DownloadInternalAsync(safeId, $"https://music.youtube.com/watch?v={videoId}", onStatus));
         return sharedTask.WaitAsync(ct);
     }
 
-    private async Task<string> DownloadInternalAsync(string videoId, Action<string>? onStatus)
+    /// <summary>
+    /// Resolves and downloads a non-YouTube track (e.g. Spotify or imported playlist item) via yt-dlp ytsearch1
+    /// and caches it locally under the track's own cache key for 0ms instant replay.
+    /// </summary>
+    public Task<string> GetOrDownloadByQueryAsync(
+        string trackId,
+        string searchQuery,
+        Action<string>? onStatus = null,
+        CancellationToken ct = default)
+    {
+        var cached = TryGetCachedFile(trackId);
+        if (cached is not null)
+            return Task.FromResult(cached);
+
+        var safeId = SanitizeCacheKey(trackId);
+        var target = $"ytsearch1:{searchQuery}";
+        var sharedTask = _inFlight.GetOrAdd(safeId, _ => DownloadInternalAsync(safeId, target, onStatus));
+        return sharedTask.WaitAsync(ct);
+    }
+
+    private async Task<string> DownloadInternalAsync(string safeId, string ytDlpTarget, Action<string>? onStatus)
     {
         string? cookieFile = null;
         try
@@ -98,7 +128,7 @@ public sealed class YtDlpStreamResolver
 
             onStatus?.Invoke("Preparando áudio...");
 
-            var stagingPrefix = Path.Combine(_tempDir, $"dl_{videoId}_{Guid.NewGuid():N}");
+            var stagingPrefix = Path.Combine(_tempDir, $"dl_{safeId}_{Guid.NewGuid():N}");
             var outTemplate = stagingPrefix + ".%(ext)s";
 
             // Prefer progressive non-DASH M4A (itag 140 / m4a) which Windows MediaFoundation decodes natively
@@ -120,7 +150,7 @@ public sealed class YtDlpStreamResolver
                 args.Add(cookieFile);
             }
 
-            args.Add($"https://music.youtube.com/watch?v={videoId}");
+            args.Add(ytDlpTarget);
 
             var (exitCode, stdout, stderr) = await RunProcessAsync(ytDlpPath, args, CancellationToken.None).ConfigureAwait(false);
             var downloadedPath = stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim();
@@ -138,7 +168,7 @@ public sealed class YtDlpStreamResolver
             if (string.IsNullOrWhiteSpace(ext))
                 ext = "m4a";
 
-            var finalCachePath = Path.Combine(_cacheDir, $"{videoId}.{ext}");
+            var finalCachePath = Path.Combine(_cacheDir, $"{safeId}.{ext}");
             File.Move(downloadedPath, finalCachePath, overwrite: true);
 
             EnforceCacheSizeLimit();
@@ -146,7 +176,7 @@ public sealed class YtDlpStreamResolver
         }
         finally
         {
-            _inFlight.TryRemove(videoId, out _);
+            _inFlight.TryRemove(safeId, out _);
             if (cookieFile is not null)
             {
                 try { File.Delete(cookieFile); } catch { }

@@ -9,6 +9,7 @@ public sealed class Playlist
     public required string Category { get; init; }
     public required IReadOnlyList<Track> Tracks { get; init; }
     public bool IsLikedCollection { get; init; }
+    public string SourceId { get; init; } = "youtube-music";
     public required string AccentHex { get; init; }
     public required string CoverStartHex { get; init; }
     public required string CoverEndHex { get; init; }

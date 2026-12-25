@@ -40,6 +40,19 @@ public sealed partial class TrackRowViewModel : ViewModelBase
     public string EndHex => Track.CoverEndHex;
     public string Monogram => Track.Monogram;
 
+    public string SourceId => Track.SourceId;
+    public bool IsSpotifySource => SourceId.Equals("spotify", StringComparison.OrdinalIgnoreCase);
+    public bool IsYouTubeSource => SourceId.Equals("youtube-music", StringComparison.OrdinalIgnoreCase);
+    public bool IsLocalSource => SourceId.Equals("local", StringComparison.OrdinalIgnoreCase);
+    public bool IsAudiusSource => SourceId.Equals("audius", StringComparison.OrdinalIgnoreCase);
+    public string SourceTooltip => SourceId switch
+    {
+        "spotify" => "Origem: Spotify",
+        "local" => "Arquivo local offline",
+        "audius" => "Origem: Audius (Livre)",
+        _ => "Recomendação: YouTube Music"
+    };
+
     [ObservableProperty]
     private bool _isLiked;
 
@@ -87,6 +100,18 @@ public sealed partial class PlaylistCardViewModel : ViewModelBase
     public string EndHex => Playlist.CoverEndHex;
     public string Monogram => Playlist.Monogram;
     public bool IsLikedCollection => Playlist.IsLikedCollection;
+
+    public string SourceId => Playlist.SourceId;
+    public bool IsSpotifySource => SourceId.Equals("spotify", StringComparison.OrdinalIgnoreCase);
+    public bool IsYouTubeSource => SourceId.Equals("youtube-music", StringComparison.OrdinalIgnoreCase);
+    public bool IsLocalSource => SourceId.Equals("local", StringComparison.OrdinalIgnoreCase);
+    public string SourceTooltip => SourceId switch
+    {
+        "spotify" => "Playlist do Spotify",
+        "local" => "Pasta local offline",
+        "custom" => "Playlist criada no Aoidos",
+        _ => "Playlist do YouTube Music"
+    };
 
     [ObservableProperty]
     private bool _isSelected;
@@ -144,6 +169,18 @@ public sealed partial class QueueTrackViewModel : ViewModelBase
     public string StartHex => Track.CoverStartHex;
     public string EndHex => Track.CoverEndHex;
     public string Monogram => Track.Monogram;
+
+    public string SourceId => Track.SourceId;
+    public bool IsSpotifySource => SourceId.Equals("spotify", StringComparison.OrdinalIgnoreCase);
+    public bool IsYouTubeSource => SourceId.Equals("youtube-music", StringComparison.OrdinalIgnoreCase);
+    public bool IsLocalSource => SourceId.Equals("local", StringComparison.OrdinalIgnoreCase);
+    public string SourceTooltip => SourceId switch
+    {
+        "spotify" => "Origem: Spotify",
+        "local" => "Arquivo local offline",
+        "audius" => "Origem: Audius",
+        _ => "Recomendação: YouTube Music"
+    };
 
     [RelayCommand]
     private Task JumpAsync() => _onJump(QueueIndex);

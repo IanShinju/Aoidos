@@ -134,7 +134,7 @@
               Background="{DynamicResource BrushBorderSubtle}"
               Margin="12,8,12,10" />
 
-      <!-- Playlists Header (visible when expanded) -->
+      <!-- Playlists Header + Create/Import Playlist Button (visible when expanded) -->
       <Grid DockPanel.Dock="Top"
             ColumnDefinitions="*,Auto"
             Margin="16,0,10,8"
@@ -146,6 +146,14 @@
                    Foreground="{DynamicResource BrushTextMuted}"
                    LetterSpacing="1.2"
                    VerticalAlignment="Center" />
+        <Button Grid.Column="1"
+                Classes="icon-btn"
+                Width="24"
+                Height="24"
+                Command="{Binding OpenCreatePlaylistModalCommand}"
+                ToolTip.Tip="Nova playlist ou importar link do Spotify / YouTube">
+          <PathIcon Data="{StaticResource IconPlus}" Width="12" Height="12" />
+        </Button>
       </Grid>
 
       <!-- Scrollable Playlists -->
@@ -161,21 +169,28 @@
                       ToolTip.Tip="{Binding Title}"
                       Margin="0,1">
                 <Panel>
-                  <!-- Expanded: clean text list -->
-                  <StackPanel VerticalAlignment="Center"
-                              Margin="8,0,4,0"
-                              Spacing="1"
-                              IsVisible="{Binding !$parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}">
-                    <TextBlock Text="{Binding Title}"
-                               FontSize="13"
-                               FontWeight="Medium"
-                               Foreground="{DynamicResource BrushTextPrimary}"
-                               TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding TrackCountLabel}"
-                               FontSize="11"
-                               Foreground="{DynamicResource BrushTextMuted}"
-                               TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
+                  <!-- Expanded: clean text list with subtle origin badge -->
+                  <Grid ColumnDefinitions="*,Auto"
+                        VerticalAlignment="Center"
+                        Margin="8,0,4,0"
+                        IsVisible="{Binding !$parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}">
+                    <StackPanel Grid.Column="0" Spacing="1">
+                      <TextBlock Text="{Binding Title}"
+                                 FontSize="13"
+                                 FontWeight="Medium"
+                                 Foreground="{DynamicResource BrushTextPrimary}"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding TrackCountLabel}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource BrushTextMuted}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Panel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,2,0" ToolTip.Tip="{Binding SourceTooltip}">
+                      <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.82" IsVisible="{Binding IsSpotifySource}" />
+                      <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.65" IsVisible="{Binding IsYouTubeSource}" />
+                      <PathIcon Data="{StaticResource IconSourceLocal}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.72" IsVisible="{Binding IsLocalSource}" />
+                    </Panel>
+                  </Grid>
 
                   <!-- Collapsed: compact sharp cover icon -->
                   <controls:CoverArtControl Width="28"

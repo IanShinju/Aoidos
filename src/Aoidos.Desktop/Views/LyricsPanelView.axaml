@@ -258,7 +258,7 @@
                         Height="48"
                         Padding="6,0"
                         Command="{Binding JumpCommand}">
-                  <Grid ColumnDefinitions="42,*,Auto">
+                  <Grid ColumnDefinitions="42,*,20,Auto">
                     <controls:CoverArtControl Grid.Column="0"
                                               Width="34"
                                               Height="34"
@@ -280,11 +280,17 @@
                                  Foreground="{DynamicResource BrushTextSecondary}"
                                  TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <TextBlock Grid.Column="2"
+                    <Panel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                      <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.85" IsVisible="{Binding IsSpotifySource}" />
+                      <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.70" IsVisible="{Binding IsYouTubeSource}" />
+                      <PathIcon Data="{StaticResource IconSourceLocal}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.75" IsVisible="{Binding IsLocalSource}" />
+                    </Panel>
+                    <TextBlock Grid.Column="3"
                                Text="{Binding DurationFormatted}"
                                FontSize="11"
                                Foreground="{DynamicResource BrushTextMuted}"
-                               VerticalAlignment="Center" />
+                               VerticalAlignment="Center"
+                               Margin="4,0,0,0" />
                   </Grid>
                 </Button>
               </DataTemplate>

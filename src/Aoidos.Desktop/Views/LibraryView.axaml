@@ -108,7 +108,7 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:TrackRowViewModel">
             <Button Classes="track-row" Command="{Binding PlayCommand}">
-              <Grid ColumnDefinitions="34,48,*,*,42,50">
+              <Grid ColumnDefinitions="34,48,*,*,24,38,50">
                 <TextBlock Grid.Column="0" Text="{Binding RankLabel}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <controls:CoverArtControl Grid.Column="1" Width="36" Height="36" HorizontalAlignment="Left" ImageUrl="{Binding ArtworkUrl}" StartHex="{Binding StartHex}" EndHex="{Binding EndHex}" Monogram="{Binding Monogram}" MonogramFontSize="11" ArtCornerRadius="3" />
                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
@@ -117,10 +117,15 @@
                   <TextBlock Text="{Binding Artist}" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <TextBlock Grid.Column="3" Text="{Binding Album}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <Button Grid.Column="4" Classes="icon-btn" Width="30" Height="30" Command="{Binding ToggleLikeCommand}">
+                <Panel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                  <PathIcon Data="{StaticResource IconSourceSpotify}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                  <PathIcon Data="{StaticResource IconSourceYouTube}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                  <PathIcon Data="{StaticResource IconSourceLocal}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                </Panel>
+                <Button Grid.Column="5" Classes="icon-btn" Width="30" Height="30" Command="{Binding ToggleLikeCommand}">
                   <PathIcon Data="{StaticResource IconSparkFilled}" Width="14" Height="14" Foreground="{DynamicResource BrushLikeActive}" />
                 </Button>
-                <TextBlock Grid.Column="5" Text="{Binding DurationFormatted}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="6" Text="{Binding DurationFormatted}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Grid>
             </Button>
           </DataTemplate>
@@ -135,7 +140,7 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:TrackRowViewModel">
             <Button Classes="track-row" Command="{Binding PlayCommand}">
-              <Grid ColumnDefinitions="34,48,*,*,42,50">
+              <Grid ColumnDefinitions="34,48,*,*,24,38,50">
                 <TextBlock Grid.Column="0" Text="{Binding RankLabel}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <controls:CoverArtControl Grid.Column="1" Width="36" Height="36" HorizontalAlignment="Left" ImageUrl="{Binding ArtworkUrl}" StartHex="{Binding StartHex}" EndHex="{Binding EndHex}" Monogram="{Binding Monogram}" MonogramFontSize="11" ArtCornerRadius="3" />
                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
@@ -144,13 +149,18 @@
                   <TextBlock Text="{Binding Artist}" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <TextBlock Grid.Column="3" Text="{Binding Album}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <Button Grid.Column="4" Classes="icon-btn" Width="30" Height="30" Command="{Binding ToggleLikeCommand}">
+                <Panel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                  <PathIcon Data="{StaticResource IconSourceSpotify}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                  <PathIcon Data="{StaticResource IconSourceYouTube}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                  <PathIcon Data="{StaticResource IconSourceLocal}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                </Panel>
+                <Button Grid.Column="5" Classes="icon-btn" Width="30" Height="30" Command="{Binding ToggleLikeCommand}">
                   <Panel>
                     <PathIcon Data="{StaticResource IconSparkOutline}" Width="14" Height="14" Foreground="{DynamicResource BrushTextMuted}" IsVisible="{Binding !IsLiked}" />
                     <PathIcon Data="{StaticResource IconSparkFilled}" Width="14" Height="14" Foreground="{DynamicResource BrushLikeActive}" IsVisible="{Binding IsLiked}" />
                   </Panel>
                 </Button>
-                <TextBlock Grid.Column="5" Text="{Binding DurationFormatted}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="6" Text="{Binding DurationFormatted}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Grid>
             </Button>
           </DataTemplate>
