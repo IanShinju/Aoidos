@@ -116,14 +116,5 @@ public sealed partial class HomeViewModel : ViewModelBase
     [RelayCommand]
     private void OpenTopPlayed() => _openTopPlayed();
 
-    private static string GetGreeting()
-    {
-        var hour = DateTime.Now.Hour;
-        return hour switch
-        {
-            >= 5 and < 12 => "Bom dia",
-            >= 12 and < 18 => "Boa tarde",
-            _ => "Boa noite"
-        };
-    }
+    private static string GetGreeting() => "Bem-vindo ao Aoidos";
 }

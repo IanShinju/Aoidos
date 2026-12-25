@@ -32,6 +32,8 @@ public sealed class UserPreferences
     public bool PreferStaticAlbumArt { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
     public bool AutoplayRadio { get; set; } = true;
+    public bool EnableDiscordRpc { get; set; } = true;
+    public string DiscordApplicationId { get; set; } = string.Empty;
     public string ActiveSourceId { get; set; } = "unified";
     public string SpotifyClientId { get; set; } = string.Empty;
     public List<string> LocalMusicFolders { get; set; } = [];

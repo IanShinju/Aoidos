@@ -4,6 +4,7 @@ using Aoidos.Audio.Queue;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
 using Aoidos.Core.Providers;
+using Aoidos.Core.Services;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,6 +18,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly PlaybackQueueManager _queue;
     private readonly UserPreferences _preferences;
     private readonly LocalPreferencesStore _prefsStore;
+    private readonly DiscordRichPresenceService? _discordRpc;
     private readonly Stack<NavEntry> _backStack = new();
     private readonly Stack<NavEntry> _forwardStack = new();
     private NavEntry _currentEntry;
@@ -29,15 +31,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         PlaybackQueueManager queue,
         ILyricsProvider lyricsProvider,
         UserPreferences preferences,
-        LocalPreferencesStore prefsStore)
+        LocalPreferencesStore prefsStore,
+        DiscordRichPresenceService? discordRpc = null)
     {
         _router = router;
         _engine = engine;
         _queue = queue;
         _preferences = preferences;
         _prefsStore = prefsStore;
+        _discordRpc = discordRpc;
         _minimizeToTray = preferences.MinimizeToTray;
         _autoplayRadio = preferences.AutoplayRadio;
+        _enableDiscordRpc = preferences.EnableDiscordRpc;
+        _discordApplicationId = preferences.DiscordApplicationId;
         _spotifyClientIdInput = !string.IsNullOrWhiteSpace(preferences.SpotifyClientId)
             ? preferences.SpotifyClientId
             : (router.Spotify.SavedClientId ?? string.Empty);
@@ -209,6 +215,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _autoplayRadio = true;
 
     [ObservableProperty]
+    private bool _enableDiscordRpc = true;
+
+    [ObservableProperty]
+    private string _discordApplicationId = string.Empty;
+
+    [ObservableProperty]
+    private bool _showDiscordIdConfig;
+
+    public bool NeedsDiscordAppId =>
+        string.IsNullOrWhiteSpace(DiscordRichPresenceService.DefaultApplicationId) &&
+        string.IsNullOrWhiteSpace(DiscordApplicationId);
+
+    [ObservableProperty]
     private bool _isConnectModalOpen;
 
     [ObservableProperty]
@@ -257,6 +276,29 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _preferences.AutoplayRadio = value;
         _queue.AutoplayEnabled = value;
         _prefsStore.Save(_preferences);
+    }
+
+    partial void OnEnableDiscordRpcChanged(bool value)
+    {
+        _preferences.EnableDiscordRpc = value;
+        _prefsStore.Save(_preferences);
+        _discordRpc?.Configure(value, DiscordApplicationId);
+    }
+
+    [RelayCommand]
+    private void ToggleDiscordIdConfig() => ShowDiscordIdConfig = !ShowDiscordIdConfig;
+
+    [RelayCommand]
+    private void SaveDiscordApplicationId()
+    {
+        var clean = DiscordApplicationId.Trim();
+        _preferences.DiscordApplicationId = clean;
+        _prefsStore.Save(_preferences);
+        OnPropertyChanged(nameof(NeedsDiscordAppId));
+        _discordRpc?.Configure(EnableDiscordRpc, clean);
+        ConnectStatusMessage = string.IsNullOrWhiteSpace(clean)
+            ? "Discord Application ID removido."
+            : "Discord Rich Presence configurado! Dê play numa música com o Discord aberto.";
     }
 
     partial void OnIsEqualizerModalOpenChanged(bool value)
@@ -913,6 +955,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
         PlayerBar.Dispose();
         LyricsPanel.Dispose();
+        _discordRpc?.Dispose();
         _queue.Dispose();
         _engine.Dispose();
         _router.Dispose();

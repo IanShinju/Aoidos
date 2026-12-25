@@ -459,6 +459,64 @@
                           VerticalAlignment="Center" />
           </Grid>
 
+          <!-- Discord Rich Presence ("Ouvindo ... no Aoidos") -->
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="Mostrar no Discord" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
+                  <Button Classes="text-link"
+                          Padding="0"
+                          FontSize="11"
+                          Foreground="{DynamicResource BrushAccent}"
+                          Content="Configurar ID"
+                          Command="{Binding ToggleDiscordIdConfigCommand}"
+                          VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="Exibe &quot;Ouvindo música no Aoidos&quot; com capa e barra ao vivo" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            IsChecked="{Binding EnableDiscordRpc, Mode=TwoWay}"
+                            OnContent=""
+                            OffContent=""
+                            VerticalAlignment="Center" />
+            </Grid>
+
+            <Border Background="{DynamicResource BrushCanvasBg}"
+                    BorderBrush="{DynamicResource BrushBorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10"
+                    IsVisible="{Binding ShowDiscordIdConfig}">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Application ID do Discord (crie 1 app chamado Aoidos em discord.com/developers/applications):"
+                           FontSize="11"
+                           Foreground="{DynamicResource BrushTextMuted}"
+                           TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0"
+                           Text="{Binding DiscordApplicationId, Mode=TwoWay}"
+                           Watermark="Ex.: 1324567890123456789"
+                           Background="{DynamicResource BrushCardBg}"
+                           BorderBrush="{DynamicResource BrushBorderDefault}"
+                           BorderThickness="1"
+                           CornerRadius="4"
+                           Foreground="{DynamicResource BrushTextPrimary}"
+                           FontSize="12"
+                           Padding="8,6"
+                           Margin="0,0,8,0" />
+                  <Button Grid.Column="1"
+                          Classes="gold-pill"
+                          Height="30"
+                          Padding="12,0"
+                          FontSize="12"
+                          Content="Salvar"
+                          Command="{Binding SaveDiscordApplicationIdCommand}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
           <!-- Status / Feedback -->
           <TextBlock Text="{Binding ConnectStatusMessage}"
                      FontSize="12"

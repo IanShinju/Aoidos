@@ -47,8 +47,12 @@ public partial class App : Application
                 audio,
                 (seed, ct) => router.GetUpNextRadioAsync(seed, ct),
                 preferences.AutoplayRadio);
+            var discordRpc = new DiscordRichPresenceService(
+                audio,
+                preferences.EnableDiscordRpc,
+                preferences.DiscordApplicationId);
 
-            _mainViewModel = new MainWindowViewModel(router, audio, queue, lyrics, preferences, prefsStore);
+            _mainViewModel = new MainWindowViewModel(router, audio, queue, lyrics, preferences, prefsStore, discordRpc);
             _mainViewModel.MiniPlayerToggleRequested += ToggleMiniPlayer;
 
             _mainWindow = new MainWindow
