@@ -6,7 +6,7 @@
     <AssemblyName>Aoidos</AssemblyName>
     <RootNamespace>Aoidos.Desktop</RootNamespace>
     <Product>Aoidos</Product>
-    <Version>0.7.0</Version>
+    <Version>1.2.0</Version>
     <Description>A native, minimalist, ultra-lightweight desktop music player.</Description>
     <ApplicationIcon>Assets\aoidos.ico</ApplicationIcon>
     <Nullable>enable</Nullable>

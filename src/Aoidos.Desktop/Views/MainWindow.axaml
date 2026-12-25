@@ -254,36 +254,6 @@
             </Button>
           </Grid>
 
-          <!-- Mode 0: Unified Hub (YouTube Music + Spotify + Local together) -->
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-              <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsUnifiedSourceActive}" />
-                <TextBlock Text="Hub Unificado" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-              </StackPanel>
-              <TextBlock Text="Mistura Spotify, YouTube Music e Local num único feed com fallback automático" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
-            </StackPanel>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="10,0,0,0">
-              <Button Classes="gold-pill"
-                      Height="30"
-                      Padding="12,0"
-                      FontSize="12"
-                      Content="Ativar"
-                      Command="{Binding SelectUnifiedSourceCommand}"
-                      IsVisible="{Binding !IsUnifiedSourceActive}" />
-              <TextBlock Text="Ativo"
-                         FontSize="11.5"
-                         FontWeight="SemiBold"
-                         Foreground="{DynamicResource BrushSecondaryAccent}"
-                         VerticalAlignment="Center"
-                         Margin="4,0"
-                         IsVisible="{Binding IsUnifiedSourceActive}" />
-            </StackPanel>
-          </Grid>
-
-          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
-
           <!-- Source 1: YouTube Music -->
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
@@ -295,13 +265,6 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button Classes="ghost-pill"
-                      Height="30"
-                      Padding="10,0"
-                      FontSize="12"
-                      Content="Só YT"
-                      Command="{Binding SelectYouTubeSourceCommand}"
-                      IsVisible="{Binding !IsYouTubeSourceActive}" />
               <Button Classes="gold-pill"
                       Height="30"
                       Padding="12,0"
@@ -331,13 +294,6 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button Classes="ghost-pill"
-                      Height="30"
-                      Padding="10,0"
-                      FontSize="12"
-                      Content="Só SP"
-                      Command="{Binding SelectSpotifySourceCommand}"
-                      IsVisible="{Binding IsSpotifyConnected}" />
               <Button Classes="gold-pill"
                       Height="30"
                       Padding="12,0"
@@ -356,68 +312,24 @@
 
           <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
 
-          <!-- Source 2: Local Music Library (100% Offline) -->
+          <!-- Source 3: Local Music Library (automatically unified) -->
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
               <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsLocalSourceActive}" />
+                <PathIcon Data="{StaticResource IconSourceLocal}" Width="13" Height="13" Foreground="{DynamicResource BrushSourceLocal}" VerticalAlignment="Center" />
                 <TextBlock Text="Biblioteca local" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
               </StackPanel>
               <TextBlock Text="{Binding LocalSourceSubtitle}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button Classes="ghost-pill"
-                      Height="30"
-                      Padding="10,0"
-                      FontSize="12"
-                      Content="+ Pasta"
-                      Command="{Binding PickLocalFolderCommand}" />
-              <Button Classes="gold-pill"
-                      Height="30"
-                      Padding="12,0"
-                      FontSize="12"
-                      Content="Usar"
-                      Command="{Binding SelectLocalSourceCommand}"
-                      IsVisible="{Binding !IsLocalSourceActive}" />
-              <TextBlock Text="Ativa"
-                         FontSize="11.5"
-                         FontWeight="SemiBold"
-                         Foreground="{DynamicResource BrushSecondaryAccent}"
-                         VerticalAlignment="Center"
-                         Margin="4,0"
-                         IsVisible="{Binding IsLocalSourceActive}" />
-            </StackPanel>
-          </Grid>
-
-          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
-
-          <!-- Source 3: Audius (Free & Open, Zero Account) -->
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-              <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse Width="6" Height="6" Fill="{DynamicResource BrushAccent}" VerticalAlignment="Center" IsVisible="{Binding IsAudiusSourceActive}" />
-                <TextBlock Text="Audius · Aberto" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
-              </StackPanel>
-              <TextBlock Text="Streaming gratuito sem login nem assinatura" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" />
-            </StackPanel>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button Classes="gold-pill"
-                      Height="30"
-                      Padding="12,0"
-                      FontSize="12"
-                      Content="Usar"
-                      Command="{Binding SelectAudiusSourceCommand}"
-                      IsVisible="{Binding !IsAudiusSourceActive}" />
-              <TextBlock Text="Ativa"
-                         FontSize="11.5"
-                         FontWeight="SemiBold"
-                         Foreground="{DynamicResource BrushSecondaryAccent}"
-                         VerticalAlignment="Center"
-                         Margin="4,0"
-                         IsVisible="{Binding IsAudiusSourceActive}" />
-            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="ghost-pill"
+                    Height="30"
+                    Padding="12,0"
+                    FontSize="12"
+                    Content="+ Pasta"
+                    Command="{Binding PickLocalFolderCommand}"
+                    VerticalAlignment="Center" />
           </Grid>
 
           <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
@@ -459,63 +371,18 @@
                           VerticalAlignment="Center" />
           </Grid>
 
-          <!-- Discord Rich Presence ("Ouvindo ... no Aoidos") -->
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="Mostrar no Discord" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
-                  <Button Classes="text-link"
-                          Padding="0"
-                          FontSize="11"
-                          Foreground="{DynamicResource BrushAccent}"
-                          Content="Configurar ID"
-                          Command="{Binding ToggleDiscordIdConfigCommand}"
+          <!-- Discord Rich Presence (zero config — official Aoidos App ID built in) -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Mostrar no Discord" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Exibe &quot;Ouvindo música no Aoidos&quot; com capa e barra ao vivo" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          IsChecked="{Binding EnableDiscordRpc, Mode=TwoWay}"
+                          OnContent=""
+                          OffContent=""
                           VerticalAlignment="Center" />
-                </StackPanel>
-                <TextBlock Text="Exibe &quot;Ouvindo música no Aoidos&quot; com capa e barra ao vivo" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1"
-                            IsChecked="{Binding EnableDiscordRpc, Mode=TwoWay}"
-                            OnContent=""
-                            OffContent=""
-                            VerticalAlignment="Center" />
-            </Grid>
-
-            <Border Background="{DynamicResource BrushCanvasBg}"
-                    BorderBrush="{DynamicResource BrushBorderSubtle}"
-                    BorderThickness="1"
-                    CornerRadius="4"
-                    Padding="10"
-                    IsVisible="{Binding ShowDiscordIdConfig}">
-              <StackPanel Spacing="6">
-                <TextBlock Text="Application ID do Discord (crie 1 app chamado Aoidos em discord.com/developers/applications):"
-                           FontSize="11"
-                           Foreground="{DynamicResource BrushTextMuted}"
-                           TextWrapping="Wrap" />
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBox Grid.Column="0"
-                           Text="{Binding DiscordApplicationId, Mode=TwoWay}"
-                           Watermark="Ex.: 1324567890123456789"
-                           Background="{DynamicResource BrushCardBg}"
-                           BorderBrush="{DynamicResource BrushBorderDefault}"
-                           BorderThickness="1"
-                           CornerRadius="4"
-                           Foreground="{DynamicResource BrushTextPrimary}"
-                           FontSize="12"
-                           Padding="8,6"
-                           Margin="0,0,8,0" />
-                  <Button Grid.Column="1"
-                          Classes="gold-pill"
-                          Height="30"
-                          Padding="12,0"
-                          FontSize="12"
-                          Content="Salvar"
-                          Command="{Binding SaveDiscordApplicationIdCommand}" />
-                </Grid>
-              </StackPanel>
-            </Border>
-          </StackPanel>
+          </Grid>
 
           <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
 

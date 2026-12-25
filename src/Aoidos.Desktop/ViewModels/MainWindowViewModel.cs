@@ -431,8 +431,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public async Task AddLocalFolderAndSwitchAsync(string folderPath)
     {
         _router.AddLocalFolder(folderPath);
-        _router.SelectSource("local");
-        ConnectStatusMessage = $"Pasta adicionada: {Path.GetFileName(folderPath)}";
+        _router.SelectSource("unified");
+        ConnectStatusMessage = $"Pasta adicionada ao Hub: {Path.GetFileName(folderPath)}";
         await ReloadAllCatalogAsync(autoStartQueue: false);
         NavigateHome();
     }

@@ -48,10 +48,11 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
             ["audius"] = Audius
         };
 
-        if (!_prefs.ActiveSourceId.Equals("unified", StringComparison.OrdinalIgnoreCase) &&
-            !_providers.ContainsKey(_prefs.ActiveSourceId))
+        // Unified Hub is always the default mode
+        if (!_prefs.ActiveSourceId.Equals("unified", StringComparison.OrdinalIgnoreCase))
         {
             _prefs.ActiveSourceId = "unified";
+            _prefsStore.Save(_prefs);
         }
     }
 
@@ -62,8 +63,8 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
     public CustomPlaylistStore CustomPlaylists { get; }
     public LikedTracksStore LikedTracks { get; }
 
-    public string ActiveSourceId => _prefs.ActiveSourceId;
-    public bool IsUnifiedMode => _prefs.ActiveSourceId.Equals("unified", StringComparison.OrdinalIgnoreCase);
+    public string ActiveSourceId => "unified";
+    public bool IsUnifiedMode => true;
 
     public string ActiveSourceBadge
     {
@@ -410,12 +411,16 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         var spTask = Spotify.IsConnected
             ? Spotify.GetUserPlaylistsAsync(ct)
             : Task.FromResult<IReadOnlyList<Playlist>>(Array.Empty<Playlist>());
+        var localTask = _prefs.LocalMusicFolders.Count > 0
+            ? Local.GetUserPlaylistsAsync(ct)
+            : Task.FromResult<IReadOnlyList<Playlist>>(Array.Empty<Playlist>());
 
-        await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
+        await Task.WhenAll(ytTask, spTask, localTask).ConfigureAwait(false);
 
         // Keep Aoidos Curtidas, Curtidas · YouTube, and Curtidas · Spotify neatly separated!
         var ytPlaylists = ytTask.Result.Select(NormalizeYouTubeLikedPlaylist).ToList();
         var spPlaylists = spTask.Result;
+        var localPlaylists = localTask.Result;
 
         // Place source-specific Curtidas right under Aoidos Curtidas by default (user can drag-reorder freely)
         foreach (var pl in ytPlaylists.Where(p => p.IsLikedCollection).Concat(spPlaylists.Where(p => p.IsLikedCollection)))
@@ -424,7 +429,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
                 merged.Add(pl);
         }
 
-        foreach (var pl in custom.Concat(ytPlaylists).Concat(spPlaylists))
+        foreach (var pl in custom.Concat(ytPlaylists).Concat(spPlaylists).Concat(localPlaylists))
         {
             if (seen.Add(pl.Id))
                 merged.Add(pl);
