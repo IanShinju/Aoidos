@@ -6,7 +6,10 @@
 
 **A native, minimalist, ultra-lightweight desktop music player — built for music and freedom.**
 
-*No browser. No Electron. No WebView. Platform-independent by design — starting with YouTube Music, architected for multiple and free music sources.*
+*No browser. No Electron. No WebView. Unifies YouTube Music, Spotify, Local Offline Libraries, and Free/Open Audius in ~46 MB of RAM.*
+
+### [Download Latest Release (`Aoidos-Setup-win-x64.exe`)](https://github.com/IanShinju/Aoidos/releases/latest)
+*No Git or developer tools needed — just download **`Aoidos-Setup-win-x64.exe`**, double-click to install, and enjoy.*
 
 </div>
 
@@ -42,17 +45,17 @@ Modern desktop music apps either force you into a browser tab or bundle an entir
 
 Typical Windows 11 footprint while playing a single track on YouTube Music (Aoidos measured locally; browser/wrapper figures are typical observed averages):
 
-| Client | RAM (Standalone) | RAM (Extra Tab) | CPU (Playback) | Processes |
+| Client | RAM (Working Set) | Private RAM (Task Manager) | CPU (Playback) | Processes |
 | :--- | :---: | :---: | :---: | :---: |
-| **Aoidos (System Tray)** | **~90 MB** | **~90 MB** | **~0.2–0.5%** | **1** |
-| **Aoidos (Window Open)** | **~130 MB** | **~130 MB** | **~0.4–0.8%** | **1** |
-| Electron / PWA Wrapper | ~420–650 MB | — | ~1.5–4.0% | 6–8 |
-| Mozilla Firefox | ~450–780 MB | ~180–310 MB | ~1.5–4.0% | 6–9 |
-| Microsoft Edge | ~480–820 MB | ~190–330 MB | ~1.5–4.5% | 8–12 |
-| Google Chrome | ~550–950 MB | ~220–380 MB | ~2.0–5.0% | 10–15+ |
-| Opera GX | ~600–1,050 MB | ~240–400 MB | ~2.0–5.5% | 12–18+ |
+| **Aoidos (System Tray)** | **~30–40 MB** | **~18–25 MB** | **~0.1–0.3%** | **1** |
+| **Aoidos (Window Open)** | **~46–60 MB** | **~21–40 MB** | **~0.3–0.6%** | **1** |
+| Electron / PWA Wrapper | ~420–650 MB | ~350–550 MB | ~1.5–4.0% | 6–8 |
+| Mozilla Firefox | ~450–780 MB | ~380–680 MB | ~1.5–4.0% | 6–9 |
+| Microsoft Edge | ~480–820 MB | ~400–700 MB | ~1.5–4.5% | 8–12 |
+| Google Chrome | ~550–950 MB | ~460–820 MB | ~2.0–5.0% | 10–15+ |
+| Opera GX | ~600–1,050 MB | ~500–900 MB | ~2.0–5.5% | 12–18+ |
 
-> **~75–85% less RAM** and **4×–6× lower CPU** compared to keeping a browser open for music — with local audio caching reducing repeat playback network usage to zero.
+> **~85–95% less RAM** and **5×–8× lower CPU** compared to keeping a browser open for music — with persistent local audio caching reducing repeat playback network usage to zero.
 
 ---
 
@@ -61,12 +64,15 @@ Typical Windows 11 footprint while playing a single track on YouTube Music (Aoid
 ### Core
 - [x] **Native Desktop Shell (`.NET 8` + Avalonia UI):** zero Chromium/WebView in the main app, GPU-accelerated Skia rendering, custom borderless window, collapsible text/icon sidebar
 - [x] **Always-Visible Synced Lyrics & Queue Panel:** prominent HD album artwork, clickable lyrics to seek via [LRCLIB](https://lrclib.net), and live playback queue
-- [x] **Modular Provider Architecture (`IMusicSourceProvider`):** switchable between **YouTube Music** (1-click disposable sign-in helper, 0 MB browser RAM), **Local Offline Library** (`FLAC/MP3/M4A/WAV/Opus` folders), and **Audius** (free, open, zero-account streaming)
+- [x] **Unified Multi-Source Hub (`IMusicSourceProvider`):** combines **YouTube Music**, **Spotify** (1-click disposable sign-in + Pathfinder v2, zero Client ID), **Local Offline Library** (`FLAC/MP3/M4A/WAV/Opus`), and **Audius** (free/open) with subtle origin badges and 4-layer redundant audio fallback
+- [x] **Dedicated Playlist Creator & Link Importer:** floating creator window with custom cover photos (upload, drag-and-drop, or `Ctrl+V`), Most Played & search picker, plus 1-click Spotify/YouTube playlist URL import
+- [x] **Silent Sidebar Drag-and-Drop & Separated Liked Playlists:** drag playlists directly in the sidebar to save your custom order, with dedicated `Curtidas` (Aoidos M1), `Curtidas · YouTube`, and `Curtidas · Spotify`
+- [x] **Discord Rich Presence (Zero Dependencies):** native local IPC displaying *"Listening to \<Track\> on Aoidos"* with real album cover art and live synced progress bar
 - [x] **Native Windows Audio Playback & Local Disk Cache:** audio-only decoding via Windows Media Foundation (`NAudio`) with persistent local caching and background preloading
 - [x] **OS Media Integration:** global Windows hardware media keys (`Play/Pause`, `Next`, `Previous`, `Stop`) and **System Tray** icon with background playback & quick controls
-- [x] **Minimalist Floating Mini-Player:** always-on-top compact player with live synced lyric ticker and quick transport controls
+- [x] **Minimalist Floating Mini-Player:** resizable compact floating player with live synced lyric ticker and quick transport controls
 - [x] **Audio Normalization & Lightweight 5-Band Equalizer:** real-time DSP (`BiQuadFilter` peaking EQ + smooth loudness normalization & soft limiter) with curated presets
-- [x] **Cross-Platform GitHub Releases:** automated GitHub Actions CI/CD workflow (`.github/workflows/release.yml`) for **Windows (`win-x64`)**, **Linux (`linux-x64`)**, and **macOS (`osx-arm64`)**
+- [x] **1-Click Windows Installer & Cross-Platform GitHub Releases:** automated CI/CD publishing **`Aoidos-Setup-win-x64.exe`**, portable Windows ZIP, Linux (`linux-x64`), and macOS (`osx-arm64`)
 
 ---
 
