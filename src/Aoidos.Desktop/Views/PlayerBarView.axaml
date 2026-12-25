@@ -267,7 +267,7 @@
                 BorderThickness="1"
                 Padding="8,0"
                 Margin="6,0,0,0"
-                ToolTip.Tip="Consumo real de RAM do processo nativo Aoidos">
+                ToolTip.Tip="{Binding MemoryTooltip}">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Ellipse Width="5" Height="5" Fill="{DynamicResource BrushSuccess}" VerticalAlignment="Center" />
             <TextBlock Text="{Binding MemoryUsageLabel}"

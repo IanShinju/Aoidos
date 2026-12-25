@@ -15,7 +15,6 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="52"
-        TransparencyLevelHint="Mica, AcrylicBlur, None"
         Background="{DynamicResource BrushCanvasBg}">
 
   <Grid>

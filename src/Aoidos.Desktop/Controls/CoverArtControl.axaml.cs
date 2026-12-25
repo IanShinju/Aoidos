@@ -10,6 +10,7 @@ public partial class CoverArtControl : UserControl
 {
     private static readonly ConcurrentDictionary<string, LinearGradientBrush> GradientCache = new();
     private string? _loadedUrl;
+    private bool _isAttached;
 
     public static readonly StyledProperty<string?> ImageUrlProperty =
         AvaloniaProperty.Register<CoverArtControl, string?>(nameof(ImageUrl));
@@ -80,13 +81,36 @@ public partial class CoverArtControl : UserControl
         UpdateVisuals();
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _isAttached = true;
+
+        if (!string.IsNullOrWhiteSpace(ImageUrl) && ArtworkImage?.Source is null)
+            _ = LoadImageAsync(ImageUrl);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _isAttached = false;
+        _loadedUrl = null;
+
+        if (ArtworkImage is not null)
+        {
+            ArtworkImage.Source = null;
+            ArtworkImage.IsVisible = false;
+        }
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
 
         if (change.Property == ImageUrlProperty)
         {
-            _ = LoadImageAsync(ImageUrl);
+            if (_isAttached)
+                _ = LoadImageAsync(ImageUrl);
             return;
         }
 
@@ -107,6 +131,9 @@ public partial class CoverArtControl : UserControl
             return;
 
         RootBorder.CornerRadius = ArtCornerRadius;
+        if (GradientCache.Count > 32)
+            GradientCache.Clear();
+
         var brushKey = $"{StartHex}|{EndHex}";
         RootBorder.Background = GradientCache.GetOrAdd(brushKey, _ =>
         {
@@ -124,14 +151,16 @@ public partial class CoverArtControl : UserControl
             };
         });
 
-        var showLikedGlyph = IsLikedCollection || Monogram is "♥" or "★";
+        var hasImage = ArtworkImage?.IsVisible == true;
+        var showLikedGlyph = !hasImage && (IsLikedCollection || Monogram is "♥" or "★");
         LikedGlyph.IsVisible = showLikedGlyph;
         LikedGlyph.Width = Math.Clamp(MonogramFontSize * 1.1, 13, 34);
         LikedGlyph.Height = Math.Clamp(MonogramFontSize * 1.1, 13, 34);
 
-        MonogramText.IsVisible = !showLikedGlyph;
+        MonogramText.IsVisible = !hasImage && !showLikedGlyph;
         MonogramText.Text = Monogram;
         MonogramText.FontSize = MonogramFontSize;
+        AccentRing.IsVisible = !hasImage;
     }
 
     private async Task LoadImageAsync(string? url)
@@ -144,7 +173,7 @@ public partial class CoverArtControl : UserControl
             _loadedUrl = null;
             ArtworkImage.Source = null;
             ArtworkImage.IsVisible = false;
-            ArtworkImage.Opacity = 0;
+            UpdateVisuals();
             return;
         }
 
@@ -158,20 +187,22 @@ public partial class CoverArtControl : UserControl
 
         Dispatcher.UIThread.Post(() =>
         {
-            if (_loadedUrl != url || ArtworkImage is null)
+            if (!_isAttached || _loadedUrl != url || ArtworkImage is null)
                 return;
 
             if (bitmap is not null)
             {
                 ArtworkImage.Source = bitmap;
                 ArtworkImage.IsVisible = true;
-                ArtworkImage.Opacity = 1;
+                AccentRing.IsVisible = false;
+                MonogramText.IsVisible = false;
+                LikedGlyph.IsVisible = false;
             }
             else
             {
                 ArtworkImage.Source = null;
                 ArtworkImage.IsVisible = false;
-                ArtworkImage.Opacity = 0;
+                UpdateVisuals();
             }
         });
     }

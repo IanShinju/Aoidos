@@ -14,7 +14,12 @@ namespace Aoidos.Audio.Engines;
 public sealed class YouTubeAudioEngine : IAudioEngine
 {
     private readonly YtDlpStreamResolver _resolver = new();
-    private readonly HttpClient _directHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly HttpClient _directHttp = new(new SocketsHttpHandler
+    {
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+        MaxConnectionsPerServer = 2
+    })
+    { Timeout = TimeSpan.FromSeconds(30) };
     private readonly MockAudioEngine _mockFallback = new();
     private readonly ConcurrentQueue<string> _preloadQueue = new();
     private readonly SemaphoreSlim _preloadSignal = new(0);
@@ -565,7 +570,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     {
         if (_positionTimer is null)
         {
-            _positionTimer = new System.Timers.Timer(120) { AutoReset = true };
+            _positionTimer = new System.Timers.Timer(250) { AutoReset = true };
             _positionTimer.Elapsed += OnPositionTick;
         }
         _positionTimer.Start();

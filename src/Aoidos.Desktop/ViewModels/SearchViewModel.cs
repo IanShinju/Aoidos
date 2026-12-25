@@ -15,6 +15,7 @@ public sealed partial class SearchViewModel : ViewModelBase
     private readonly Func<Playlist, Task> _playPlaylist;
     private readonly Action<string> _applySuggestion;
     private readonly Func<(string? TrackId, bool IsPlaying)> _getPlaybackState;
+    private CancellationTokenSource? _searchCts;
 
     public SearchViewModel(
         IYtMusicClient client,
@@ -57,40 +58,67 @@ public sealed partial class SearchViewModel : ViewModelBase
 
     public async Task SearchAsync(string query)
     {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = new CancellationTokenSource();
+        var ct = _searchCts.Token;
+
         Query = query.Trim();
         HasQuery = !string.IsNullOrEmpty(Query);
 
-        Tracks.Clear();
-        Playlists.Clear();
-        TopTrack = null;
-
         if (!HasQuery)
         {
-            HasResults = false;
-            ShowEmptyState = false;
+            ClearResults();
             return;
         }
 
-        var result = await _client.SearchAsync(Query);
-        var (currentId, isPlaying) = _getPlaybackState();
-
-        if (result.TopTrack is not null)
+        try
         {
-            TopTrack = new TrackRowViewModel(
-                result.TopTrack, 1, t => _playTrack(t, result.Tracks), _toggleLike, currentId, isPlaying);
-        }
+            // Debounce typing so 12 keystrokes fire 1 request instead of 12 parallel JSON parses
+            await Task.Delay(280, ct);
 
-        for (int i = 0; i < result.Tracks.Count; i++)
+            var result = await _client.SearchAsync(Query, ct);
+            if (ct.IsCancellationRequested)
+                return;
+
+            var (currentId, isPlaying) = _getPlaybackState();
+
+            Tracks.Clear();
+            Playlists.Clear();
+            TopTrack = null;
+
+            if (result.TopTrack is not null)
+            {
+                TopTrack = new TrackRowViewModel(
+                    result.TopTrack, 1, t => _playTrack(t, result.Tracks), _toggleLike, currentId, isPlaying);
+            }
+
+            for (int i = 0; i < result.Tracks.Count; i++)
+            {
+                Tracks.Add(new TrackRowViewModel(
+                    result.Tracks[i], i + 1, t => _playTrack(t, result.Tracks), _toggleLike, currentId, isPlaying));
+            }
+
+            foreach (var pl in result.Playlists)
+                Playlists.Add(new PlaylistCardViewModel(pl, _openPlaylist, _playPlaylist));
+
+            HasResults = Tracks.Count > 0 || Playlists.Count > 0;
+            ShowEmptyState = !HasResults;
+        }
+        catch (OperationCanceledException)
         {
-            Tracks.Add(new TrackRowViewModel(
-                result.Tracks[i], i + 1, t => _playTrack(t, result.Tracks), _toggleLike, currentId, isPlaying));
+            // Superseded by newer keystroke
         }
+    }
 
-        foreach (var pl in result.Playlists)
-            Playlists.Add(new PlaylistCardViewModel(pl, _openPlaylist, _playPlaylist));
-
-        HasResults = Tracks.Count > 0 || Playlists.Count > 0;
-        ShowEmptyState = !HasResults;
+    public void ClearResults()
+    {
+        _searchCts?.Cancel();
+        Tracks.Clear();
+        Playlists.Clear();
+        TopTrack = null;
+        HasResults = false;
+        ShowEmptyState = false;
     }
 
     public void SyncPlaybackState(string? currentTrackId, bool isPlaying)

@@ -297,7 +297,7 @@
     <Setter Property="RenderTransform" Value="translateY(0px)" />
   </Style>
 
-  <!-- Flat Track Row -->
+  <!-- Flat Track Row (crisp instant hover, zero per-row Transition allocation) -->
   <Style Selector="Button.track-row">
     <Setter Property="Height" Value="50" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -307,14 +307,35 @@
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="Padding" Value="8,0" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.track-row:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#0EFFFFFF" />
+  </Style>
+
+  <!-- Frameless Virtualized Track ListBox (only materializes visible rows!) -->
+  <Style Selector="ListBox.flat-track-list">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+  </Style>
+  <Style Selector="ListBox.flat-track-list ListBoxItem">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="ListBox.flat-track-list ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBox.flat-track-list ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBox.flat-track-list ListBoxItem:selected:focus /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBox.flat-track-list ListBoxItem:selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
   </Style>
 
   <!-- Primary Play/Pause Button (Warm Sand bg + Deep Mineral Ink icon — ALWAYS legible, sharp 4px corners) -->

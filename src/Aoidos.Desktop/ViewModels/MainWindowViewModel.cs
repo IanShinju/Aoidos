@@ -272,11 +272,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (seedTracks.Count > 0)
             _engine.PreloadTracks(seedTracks.Take(2));
 
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(2500);
-            Aoidos.Core.Services.MemoryTrimmer.TrimWorkingSet();
-        });
+        Aoidos.Core.Services.MemoryTrimmer.ScheduleTrim(1800);
     }
 
     private void SyncAccountLabels()
@@ -548,14 +544,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ApplyNavEntry(next);
     }
 
+    public void SetUiVisible(bool visible)
+    {
+        PlayerBar.SetUiVisible(visible);
+        LyricsPanel.SetUiVisible(visible);
+    }
+
     private void ApplyNavEntry(NavEntry entry)
     {
+        var previousNav = _currentEntry.NavKey;
         _currentEntry = entry;
         ActiveNav = entry.NavKey;
         CurrentViewModel = entry.ViewModel;
         IsHomeActive = entry.NavKey == "Home";
         IsTopPlayedActive = entry.NavKey == "TopPlayed";
         IsLibraryActive = entry.NavKey == "Library";
+
+        if (previousNav == "Search" && entry.NavKey != "Search")
+            SearchViewModel.ClearResults();
 
         foreach (var pl in SidebarPlaylists)
             pl.IsSelected = entry.NavKey == "Playlist" && pl.Id == entry.PlaylistId;

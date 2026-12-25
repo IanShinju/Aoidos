@@ -18,6 +18,8 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     private readonly Action _onToggleMiniPlayer;
     private readonly DispatcherTimer _ramTimer;
     private bool _isSeeking;
+    private bool _isUiVisible = true;
+    private int _lastElapsedWholeSeconds = -1;
 
     public PlayerBarViewModel(
         IAudioEngine engine,
@@ -125,6 +127,9 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private string _memoryUsageLabel = "— MB";
+
+    [ObservableProperty]
+    private string _memoryTooltip = "Consumo real de RAM do processo nativo Aoidos";
 
     [ObservableProperty]
     private string? _audioStatusText;
@@ -246,18 +251,42 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         Dispatcher.UIThread.Post(() => IsPlaying = playing);
     }
 
+    public void SetUiVisible(bool visible)
+    {
+        _isUiVisible = visible;
+        if (visible)
+        {
+            var pos = _engine.Position;
+            PositionSeconds = pos.TotalSeconds;
+            _lastElapsedWholeSeconds = (int)pos.TotalSeconds;
+            ElapsedLabel = FormatTime(pos);
+            UpdateRamLabel();
+            if (!_ramTimer.IsEnabled)
+                _ramTimer.Start();
+        }
+        else
+        {
+            _ramTimer.Stop();
+        }
+    }
+
     private void OnEnginePositionChanged(TimeSpan pos)
     {
-        if (_isSeeking)
+        if (_isSeeking || !_isUiVisible)
             return;
 
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isSeeking)
+            if (_isSeeking || !_isUiVisible)
                 return;
 
             PositionSeconds = pos.TotalSeconds;
-            ElapsedLabel = FormatTime(pos);
+            var wholeSeconds = (int)pos.TotalSeconds;
+            if (wholeSeconds != _lastElapsedWholeSeconds)
+            {
+                _lastElapsedWholeSeconds = wholeSeconds;
+                ElapsedLabel = FormatTime(pos);
+            }
         });
     }
 
@@ -279,8 +308,10 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
 
     private void UpdateRamLabel()
     {
-        var mb = Environment.WorkingSet / (1024.0 * 1024.0);
-        MemoryUsageLabel = $"{mb:F0} MB";
+        var wsMb = Environment.WorkingSet / (1024.0 * 1024.0);
+        var managedMb = GC.GetTotalMemory(forceFullCollection: false) / (1024.0 * 1024.0);
+        MemoryUsageLabel = $"{wsMb:F0} MB";
+        MemoryTooltip = $"RAM processo (Working Set): {wsMb:F0} MB · Heap .NET: {managedMb:F0} MB";
     }
 
     private static string FormatTime(TimeSpan ts) =>

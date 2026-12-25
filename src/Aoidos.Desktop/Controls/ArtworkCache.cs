@@ -1,24 +1,34 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Text.RegularExpressions;
 using Avalonia.Media.Imaging;
 
 namespace Aoidos.Desktop.Controls;
 
 /// <summary>
-/// Size-aware, strictly bounded in-memory image cache for album/playlist covers.
-/// Decodes thumbnails proportionally (96px for list rows, 192px for cards, 320px for large hero art)
-/// to keep visual sharpness high while cutting uncompressed RGBA bitmap memory by ~75%.
+/// Size-aware, true-LRU bounded in-memory image cache for album/playlist covers.
+/// Requests the smallest Googleusercontent resolution needed per slot (120px list rows,
+/// 256px cards, 544px hero art) and caps concurrent downloads to minimize RAM & bandwidth.
 /// </summary>
-public static class ArtworkCache
+public static partial class ArtworkCache
 {
-    private const int MaxEntries = 36;
+    private const int MaxEntries = 28;
 
-    private static readonly HttpClient Http = new()
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+        MaxConnectionsPerServer = 4,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+    })
     {
         Timeout = TimeSpan.FromSeconds(10)
     };
 
-    private static readonly ConcurrentDictionary<string, Bitmap> Cache = new();
-    private static readonly ConcurrentDictionary<string, Task<Bitmap?>> InFlight = new();
+    private static readonly SemaphoreSlim DownloadGate = new(4, 4);
+    private static readonly object LruLock = new();
+    private static readonly Dictionary<string, LinkedListNode<CacheEntry>> Index = new(StringComparer.Ordinal);
+    private static readonly LinkedList<CacheEntry> LruOrder = new();
+    private static readonly ConcurrentDictionary<string, Task<Bitmap?>> InFlight = new(StringComparer.Ordinal);
 
     static ArtworkCache()
     {
@@ -35,35 +45,68 @@ public static class ArtworkCache
         var bucket = decodeWidth <= 96 ? 96 : (decodeWidth <= 200 ? 192 : 320);
         var cacheKey = $"{bucket}|{url}";
 
-        if (Cache.TryGetValue(cacheKey, out var cached))
-            return Task.FromResult<Bitmap?>(cached);
+        lock (LruLock)
+        {
+            if (Index.TryGetValue(cacheKey, out var node))
+            {
+                LruOrder.Remove(node);
+                LruOrder.AddFirst(node);
+                return Task.FromResult<Bitmap?>(node.Value.Bitmap);
+            }
+        }
 
         return InFlight.GetOrAdd(cacheKey, _ => LoadInternalAsync(cacheKey, url, bucket));
     }
 
-    private static async Task<Bitmap?> LoadInternalAsync(string cacheKey, string url, int decodeWidth)
+    public static void TrimToRecent(int keepCount = 12)
     {
+        lock (LruLock)
+        {
+            while (LruOrder.Count > keepCount && LruOrder.Last is { } oldest)
+            {
+                LruOrder.RemoveLast();
+                Index.Remove(oldest.Value.Key);
+            }
+        }
+    }
+
+    private static async Task<Bitmap?> LoadInternalAsync(string cacheKey, string url, int bucket)
+    {
+        await DownloadGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            using var response = await Http.GetAsync(url).ConfigureAwait(false);
+            var sizedUrl = RewriteGoogleArtworkSize(url, bucket);
+            using var response = await Http.GetAsync(sizedUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
 
             await using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-            using var mem = new MemoryStream();
+            var initialCapacity = (int)Math.Clamp(response.Content.Headers.ContentLength ?? 16_384, 4_096, 262_144);
+            using var mem = new MemoryStream(initialCapacity);
             await stream.CopyToAsync(mem).ConfigureAwait(false);
             mem.Position = 0;
 
-            var bitmap = Bitmap.DecodeToWidth(mem, decodeWidth);
+            var bitmap = Bitmap.DecodeToWidth(mem, bucket);
 
-            if (Cache.Count >= MaxEntries)
+            lock (LruLock)
             {
-                // Evict oldest half of entries without touching active UI references abruptly
-                foreach (var key in Cache.Keys.Take(MaxEntries / 2))
-                    Cache.TryRemove(key, out _);
+                if (Index.TryGetValue(cacheKey, out var existing))
+                {
+                    LruOrder.Remove(existing);
+                    Index.Remove(cacheKey);
+                }
+
+                var node = new LinkedListNode<CacheEntry>(new CacheEntry(cacheKey, bitmap));
+                LruOrder.AddFirst(node);
+                Index[cacheKey] = node;
+
+                while (LruOrder.Count > MaxEntries && LruOrder.Last is { } oldest)
+                {
+                    LruOrder.RemoveLast();
+                    Index.Remove(oldest.Value.Key);
+                }
             }
 
-            Cache[cacheKey] = bitmap;
             return bitmap;
         }
         catch
@@ -72,7 +115,28 @@ public static class ArtworkCache
         }
         finally
         {
+            DownloadGate.Release();
             InFlight.TryRemove(cacheKey, out _);
         }
     }
+
+    private static string RewriteGoogleArtworkSize(string url, int bucket)
+    {
+        if (!url.Contains("googleusercontent.com", StringComparison.OrdinalIgnoreCase))
+            return url;
+
+        var targetDim = bucket switch
+        {
+            <= 96 => 120,
+            <= 192 => 256,
+            _ => 544
+        };
+
+        return GoogleSizeSuffixRegex().Replace(url, $"=w{targetDim}-h{targetDim}-l90-rj");
+    }
+
+    [GeneratedRegex(@"=w\d+-h\d+[^&\s]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex GoogleSizeSuffixRegex();
+
+    private readonly record struct CacheEntry(string Key, Bitmap Bitmap);
 }

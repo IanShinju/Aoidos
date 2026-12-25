@@ -131,6 +131,8 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
         IsLyricsTab = true;
         IsQueueTab = false;
         IsOpen = true;
+        // Release queue item VMs & thumbnails while user is reading lyrics
+        UpNext.Clear();
         PanelStateChanged?.Invoke();
     }
 
@@ -268,9 +270,13 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
             await _engine.PlayAsync();
     }
 
+    private bool _isUiVisible = true;
+
+    public void SetUiVisible(bool visible) => _isUiVisible = visible;
+
     private void OnPositionChanged(TimeSpan position)
     {
-        if (!_isSyncedLyrics)
+        if (!_isSyncedLyrics || !_isUiVisible)
             return;
 
         Dispatcher.UIThread.Post(() => UpdateActiveLine(position));
@@ -317,8 +323,15 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (!IsQueueTab)
+            {
+                if (UpNext.Count > 0)
+                    UpNext.Clear();
+                return;
+            }
+
             UpNext.Clear();
-            foreach (var (index, track) in _queue.GetUpNext())
+            foreach (var (index, track) in _queue.GetUpNext().Take(45))
             {
                 UpNext.Add(new QueueTrackViewModel(index, track, idx => _queue.JumpToIndexAsync(idx)));
             }

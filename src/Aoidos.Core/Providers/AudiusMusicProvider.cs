@@ -23,12 +23,17 @@ public sealed class AudiusMusicProvider : IMusicSourceProvider, IDisposable
 
     public AudiusMusicProvider()
     {
-        _http = new HttpClient
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+            MaxConnectionsPerServer = 2
+        };
+        _http = new HttpClient(handler)
         {
             BaseAddress = new Uri(ApiBase),
             Timeout = TimeSpan.FromSeconds(14)
         };
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Aoidos/0.1");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Aoidos/0.3");
     }
 
     public string ProviderId => "audius";

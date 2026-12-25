@@ -58,14 +58,17 @@ public partial class MainWindow : Window
         if (!AllowActualClose && _vm is { MinimizeToTray: true })
         {
             e.Cancel = true;
-            Hide();
+            if (Application.Current is App trayApp)
+                trayApp.HideMainWindowToTray();
+            else
+                Hide();
             return;
         }
 
-        if (!AllowActualClose && Application.Current is App app)
+        if (!AllowActualClose && Application.Current is App shutdownApp)
         {
             e.Cancel = true;
-            app.RequestShutdown();
+            shutdownApp.RequestShutdown();
         }
     }
 
@@ -166,8 +169,13 @@ public partial class MainWindow : Window
     private void OnMaximizeClick(object? sender, RoutedEventArgs e) =>
         ToggleMaximize();
 
-    private void OnHideToTrayClick(object? sender, RoutedEventArgs e) =>
-        Hide();
+    private void OnHideToTrayClick(object? sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app)
+            app.HideMainWindowToTray();
+        else
+            Hide();
+    }
 
     private void ToggleMaximize()
     {

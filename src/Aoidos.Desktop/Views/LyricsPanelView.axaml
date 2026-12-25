@@ -236,67 +236,69 @@
                   Margin="0,0,0,10" />
         </Grid>
 
-        <!-- QUEUE VIEW -->
-        <ScrollViewer IsVisible="{Binding IsQueueTab}"
-                      HorizontalScrollBarVisibility="Disabled"
-                      VerticalScrollBarVisibility="Auto"
-                      Padding="16,12,16,20">
-          <StackPanel Spacing="10">
-            <TextBlock Text="A SEGUIR"
-                       FontSize="10"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource BrushTextMuted}"
-                       LetterSpacing="1.2"
-                       Margin="4,0,0,2" />
+        <!-- QUEUE VIEW (virtualized & only populated when active) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding IsQueueTab}"
+              Margin="16,12,16,12">
+          <TextBlock Grid.Row="0"
+                     Text="A SEGUIR"
+                     FontSize="10"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     LetterSpacing="1.2"
+                     Margin="4,0,0,10" />
 
-            <ItemsControl ItemsSource="{Binding UpNext}" IsVisible="{Binding HasUpNext}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:QueueTrackViewModel">
-                  <Button Classes="track-row"
-                          Height="48"
-                          Padding="6,0"
-                          Command="{Binding JumpCommand}">
-                    <Grid ColumnDefinitions="42,*,Auto">
-                      <controls:CoverArtControl Grid.Column="0"
-                                                Width="34"
-                                                Height="34"
-                                                HorizontalAlignment="Left"
-                                                ImageUrl="{Binding ArtworkUrl}"
-                                                StartHex="{Binding StartHex}"
-                                                EndHex="{Binding EndHex}"
-                                                Monogram="{Binding Monogram}"
-                                                MonogramFontSize="11"
-                                                ArtCornerRadius="3" />
-                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                        <TextBlock Text="{Binding Title}"
-                                   FontSize="13"
-                                   FontWeight="Medium"
-                                   Foreground="{DynamicResource BrushTextPrimary}"
-                                   TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding Artist}"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource BrushTextSecondary}"
-                                   TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                      <TextBlock Grid.Column="2"
-                                 Text="{Binding DurationFormatted}"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource BrushTextMuted}"
-                                 VerticalAlignment="Center" />
-                    </Grid>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+          <ListBox Grid.Row="1"
+                   Classes="flat-track-list"
+                   ItemsSource="{Binding UpNext}"
+                   IsVisible="{Binding HasUpNext}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:QueueTrackViewModel">
+                <Button Classes="track-row"
+                        Height="48"
+                        Padding="6,0"
+                        Command="{Binding JumpCommand}">
+                  <Grid ColumnDefinitions="42,*,Auto">
+                    <controls:CoverArtControl Grid.Column="0"
+                                              Width="34"
+                                              Height="34"
+                                              HorizontalAlignment="Left"
+                                              ImageUrl="{Binding ArtworkUrl}"
+                                              StartHex="{Binding StartHex}"
+                                              EndHex="{Binding EndHex}"
+                                              Monogram="{Binding Monogram}"
+                                              MonogramFontSize="11"
+                                              ArtCornerRadius="3" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="{Binding Title}"
+                                 FontSize="13"
+                                 FontWeight="Medium"
+                                 Foreground="{DynamicResource BrushTextPrimary}"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Artist}"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource BrushTextSecondary}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding DurationFormatted}"
+                               FontSize="11"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
 
-            <TextBlock Text="Fim da fila. Ative o modo repetir ou escolha outra playlist."
-                       FontSize="12.5"
-                       Foreground="{DynamicResource BrushTextMuted}"
-                       TextWrapping="Wrap"
-                       Margin="4,8"
-                       IsVisible="{Binding !HasUpNext}" />
-          </StackPanel>
-        </ScrollViewer>
+          <TextBlock Grid.Row="1"
+                     Text="Fim da fila. Ative o modo repetir ou escolha outra playlist."
+                     FontSize="12.5"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     TextWrapping="Wrap"
+                     Margin="4,8"
+                     IsVisible="{Binding !HasUpNext}" />
+        </Grid>
       </Grid>
 
     </DockPanel>

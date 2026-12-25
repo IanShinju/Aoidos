@@ -1,7 +1,8 @@
-using System.Net.Http.Headers;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
 
@@ -11,9 +12,9 @@ public sealed record AccountConnectResult(bool Success, string? AccountName, str
 
 /// <summary>
 /// Real native YouTube Music InnerTube API client (zero Chromium/WebView).
-/// Uses WEB_REMIX JSON endpoints + local SAPISIDHASH cookie authentication.
+/// Uses streaming JsonDocument over pooled UTF-8 buffers to eliminate Large Object Heap spikes.
 /// </summary>
-public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
+public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 {
     private const string Origin = "https://music.youtube.com";
     private const string ClientVersion = "1.20250201.01.00";
@@ -36,10 +37,12 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
     {
         _session = session;
         _sessionStore = sessionStore;
-        var handler = new HttpClientHandler
+        var handler = new SocketsHttpHandler
         {
             UseCookies = false,
-            AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+            MaxConnectionsPerServer = 4,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         };
         _http = new HttpClient(handler)
         {
@@ -71,9 +74,9 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         try
         {
-            var menuJson = await PostInnerTubeAsync("/youtubei/v1/account/account_menu", new JsonObject(), ct);
-            var accountName = ExtractAccountName(menuJson);
-            var isLoggedIn = IsResponseLoggedIn(menuJson);
+            using var menuDoc = await PostInnerTubeAsync("/youtubei/v1/account/account_menu", new JsonObject(), ct);
+            var accountName = menuDoc is null ? null : ExtractAccountName(menuDoc.RootElement);
+            var isLoggedIn = menuDoc is not null && IsResponseLoggedIn(menuDoc.RootElement);
 
             if (!isLoggedIn || string.IsNullOrWhiteSpace(accountName))
             {
@@ -95,7 +98,7 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
     public async Task<IReadOnlyList<HomeSection>> GetHomeFeedAsync(string? moodFilter = null, CancellationToken ct = default)
     {
-        var json = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_home"
         }, ct);
@@ -104,25 +107,35 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         var playlists = new List<Playlist>();
         var mixes = new List<Playlist>();
 
-        if (json is not null)
+        if (doc is not null)
         {
-            var shelves = FindNodesByKey(json, "musicCarouselShelfRenderer");
-            foreach (var shelf in shelves)
+            var seenTrackIds = new HashSet<string>(StringComparer.Ordinal);
+            var seenPlIds = new HashSet<string>(StringComparer.Ordinal);
+            var seenMixIds = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var shelf in FindElementsByKey(doc.RootElement, "musicCarouselShelfRenderer"))
             {
-                var headerTitle = ExtractText(shelf?["header"]?["musicCarouselShelfBasicHeaderRenderer"]?["title"]) ?? string.Empty;
-                var contents = shelf?["contents"]?.AsArray();
-                if (contents is null)
+                var headerTitle = TryGetPath(shelf, "header", "musicCarouselShelfBasicHeaderRenderer", "title", out var titleEl)
+                    ? ExtractText(titleEl) ?? string.Empty
+                    : string.Empty;
+
+                if (!shelf.TryGetProperty("contents", out var contents) || contents.ValueKind != JsonValueKind.Array)
                     continue;
 
-                foreach (var item in contents)
+                foreach (var item in contents.EnumerateArray())
                 {
-                    if (item?["musicResponsiveListItemRenderer"] is JsonObject trackObj)
+                    if (item.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    if (item.TryGetProperty("musicResponsiveListItemRenderer", out var trackObj) &&
+                        trackObj.ValueKind == JsonValueKind.Object)
                     {
                         var track = ParseTrackFromResponsiveItem(trackObj);
-                        if (track is not null && quickPicks.All(t => t.Id != track.Id))
+                        if (track is not null && seenTrackIds.Add(track.Id))
                             quickPicks.Add(track);
                     }
-                    else if (item?["musicTwoRowItemRenderer"] is JsonObject cardObj)
+                    else if (item.TryGetProperty("musicTwoRowItemRenderer", out var cardObj) &&
+                             cardObj.ValueKind == JsonValueKind.Object)
                     {
                         var pl = ParsePlaylistFromTwoRowItem(cardObj, headerTitle);
                         if (pl is null)
@@ -133,11 +146,11 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
                         if (isMix)
                         {
-                            if (mixes.All(p => p.Id != pl.Id)) mixes.Add(pl);
+                            if (seenMixIds.Add(pl.Id)) mixes.Add(pl);
                         }
                         else
                         {
-                            if (playlists.All(p => p.Id != pl.Id)) playlists.Add(pl);
+                            if (seenPlIds.Add(pl.Id)) playlists.Add(pl);
                         }
                     }
                 }
@@ -193,27 +206,26 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (_cachedUserPlaylists is not null)
             return _cachedUserPlaylists;
 
-        var json = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_liked_playlists"
         }, ct);
 
         var result = new List<Playlist>();
-        if (json is not null)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (doc is not null)
         {
-            var cards = FindNodesByKey(json, "musicTwoRowItemRenderer");
-            foreach (var card in cards)
+            foreach (var card in FindElementsByKey(doc.RootElement, "musicTwoRowItemRenderer"))
             {
-                if (card is not JsonObject cardObj)
+                if (card.ValueKind != JsonValueKind.Object)
                     continue;
 
-                var pl = ParsePlaylistFromTwoRowItem(cardObj, "Sua biblioteca");
-                if (pl is not null && result.All(x => x.Id != pl.Id))
+                var pl = ParsePlaylistFromTwoRowItem(card, "Sua biblioteca");
+                if (pl is not null && seen.Add(pl.Id))
                     result.Add(pl);
             }
         }
 
-        // Ensure Liked Music shortcut is pinned at top
         if (result.All(p => !p.IsLikedCollection))
         {
             result.Insert(0, new Playlist
@@ -244,25 +256,37 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             ? playlistId
             : $"VL{playlistId}";
 
-        var json = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = browseId
         }, ct);
 
-        if (json is null)
+        if (doc is null)
             return null;
 
-        var title = ExtractText(FindNodesByKey(json, "musicResponsiveHeaderRenderer").FirstOrDefault()?["title"])
-                    ?? ExtractText(FindNodesByKey(json, "musicDetailHeaderRenderer").FirstOrDefault()?["title"])
-                    ?? (playlistId == "VLLM" ? "Músicas Curtidas" : "Playlist");
+        var root = doc.RootElement;
+        var respHeader = FindFirstElementByKey(root, "musicResponsiveHeaderRenderer");
+        var detailHeader = FindFirstElementByKey(root, "musicDetailHeaderRenderer");
 
-        var description = ExtractText(FindNodesByKey(json, "musicResponsiveHeaderRenderer").FirstOrDefault()?["description"]?["musicDescriptionShelfRenderer"]?["description"])
-                          ?? "Carregada diretamente do YouTube Music.";
+        string? title = null;
+        if (respHeader is { } rh && rh.TryGetProperty("title", out var rhTitle))
+            title = ExtractText(rhTitle);
+        if (title is null && detailHeader is { } dh && dh.TryGetProperty("title", out var dhTitle))
+            title = ExtractText(dhTitle);
+        title ??= playlistId == "VLLM" ? "Músicas Curtidas" : "Playlist";
 
-        var thumb = ExtractThumbnailUrl(FindNodesByKey(json, "musicResponsiveHeaderRenderer").FirstOrDefault()?["thumbnail"])
-                    ?? ExtractThumbnailUrl(FindNodesByKey(json, "musicDetailHeaderRenderer").FirstOrDefault()?["thumbnail"]);
+        string? description = null;
+        if (respHeader is { } rh2 && TryGetPath(rh2, "description", "musicDescriptionShelfRenderer", "description", out var descEl))
+            description = ExtractText(descEl);
+        description ??= "Carregada diretamente do YouTube Music.";
 
-        var tracks = ExtractTracksFromBrowse(json);
+        string? thumb = null;
+        if (respHeader is { } rh3 && rh3.TryGetProperty("thumbnail", out var rhThumb))
+            thumb = ExtractThumbnailUrl(rhThumb);
+        if (thumb is null && detailHeader is { } dh2 && dh2.TryGetProperty("thumbnail", out var dhThumb))
+            thumb = ExtractThumbnailUrl(dhThumb);
+
+        var tracks = ExtractTracksFromBrowse(root);
         var hash = Math.Abs(playlistId.GetHashCode());
 
         return new Playlist
@@ -297,12 +321,12 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
     public async Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default)
     {
-        var json = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_liked_videos"
         }, ct);
 
-        var tracks = json is null ? [] : ExtractTracksFromBrowse(json);
+        var tracks = doc is null ? [] : ExtractTracksFromBrowse(doc.RootElement);
         foreach (var t in tracks) t.IsLiked = true;
         return tracks;
     }
@@ -312,12 +336,12 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (_cachedHistory is not null)
             return _cachedHistory;
 
-        var json = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_history"
         }, ct);
 
-        _cachedHistory = json is null ? [] : ExtractTracksFromBrowse(json);
+        _cachedHistory = doc is null ? [] : ExtractTracksFromBrowse(doc.RootElement);
         return _cachedHistory;
     }
 
@@ -327,23 +351,29 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (string.IsNullOrEmpty(q))
             return new SearchResult(q, null, Array.Empty<Track>(), Array.Empty<Playlist>());
 
-        var json = await PostInnerTubeAsync("/youtubei/v1/search", new JsonObject
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/search", new JsonObject
         {
             ["query"] = q
         }, ct);
 
-        if (json is null)
+        if (doc is null)
             return new SearchResult(q, null, Array.Empty<Track>(), Array.Empty<Playlist>());
 
-        var tracks = ExtractTracksFromBrowse(json);
+        var root = doc.RootElement;
+        var tracks = ExtractTracksFromBrowse(root);
         var playlists = new List<Playlist>();
+        var seenPl = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var item in FindNodesByKey(json, "musicResponsiveListItemRenderer"))
+        foreach (var obj in FindElementsByKey(root, "musicResponsiveListItemRenderer"))
         {
-            if (item is not JsonObject obj)
+            if (obj.ValueKind != JsonValueKind.Object)
                 continue;
 
-            var browseId = obj["navigationEndpoint"]?["browseEndpoint"]?["browseId"]?.GetValue<string>();
+            if (!TryGetPath(obj, "navigationEndpoint", "browseEndpoint", "browseId", out var browseEl) ||
+                browseEl.ValueKind != JsonValueKind.String)
+                continue;
+
+            var browseId = browseEl.GetString();
             if (string.IsNullOrWhiteSpace(browseId))
                 continue;
 
@@ -352,10 +382,10 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             {
                 var title = ExtractFlexColumnText(obj, 0) ?? "Playlist";
                 var subtitle = ExtractFlexColumnText(obj, 1) ?? "YouTube Music";
-                var thumb = ExtractThumbnailUrl(obj["thumbnail"]);
+                var thumb = obj.TryGetProperty("thumbnail", out var th) ? ExtractThumbnailUrl(th) : null;
                 var hash = Math.Abs(browseId.GetHashCode());
 
-                if (playlists.All(p => p.Id != browseId))
+                if (seenPl.Add(browseId))
                 {
                     playlists.Add(new Playlist
                     {
@@ -383,7 +413,7 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (string.IsNullOrWhiteSpace(seedTrack.Id))
             return Array.Empty<Track>();
 
-        var json = await PostInnerTubeAsync("/youtubei/v1/next", new JsonObject
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/next", new JsonObject
         {
             ["videoId"] = seedTrack.Id,
             ["playlistId"] = $"RDAMVM{seedTrack.Id}",
@@ -391,7 +421,7 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             ["isAudioOnly"] = true
         }, ct);
 
-        if (json is null)
+        if (doc is null)
             return Array.Empty<Track>();
 
         var result = new List<Track>();
@@ -401,31 +431,34 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             NormalizeTrackKey(seedTrack.Title, seedTrack.Artist)
         };
 
-        foreach (var node in FindPanelRenderersWithoutCounterparts(json))
+        foreach (var obj in FindPanelRenderersWithoutCounterparts(doc.RootElement))
         {
-            if (node is not JsonObject obj)
+            if (obj.ValueKind != JsonValueKind.Object)
                 continue;
 
-            var videoId = obj["videoId"]?.GetValue<string>();
-            var title = ExtractText(obj["title"]);
+            var videoId = obj.TryGetProperty("videoId", out var vidEl) && vidEl.ValueKind == JsonValueKind.String
+                ? vidEl.GetString()
+                : null;
+            var title = obj.TryGetProperty("title", out var titleEl) ? ExtractText(titleEl) : null;
             if (string.IsNullOrWhiteSpace(videoId) || string.IsNullOrWhiteSpace(title))
                 continue;
 
             if (!seenIds.Add(videoId))
                 continue;
 
-            var byline = ExtractText(obj["shortBylineText"]) ?? ExtractText(obj["longBylineText"]) ?? "YouTube Music";
+            var byline = (obj.TryGetProperty("shortBylineText", out var sb) ? ExtractText(sb) : null)
+                         ?? (obj.TryGetProperty("longBylineText", out var lb) ? ExtractText(lb) : null)
+                         ?? "YouTube Music";
             var bylineParts = byline.Split("•", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             var artist = bylineParts.Length > 0 ? bylineParts[0] : "YouTube Music";
             var album = bylineParts.Skip(1).FirstOrDefault(p => !IsNoiseMetadata(p)) ?? "Rádio";
 
-            // Skip alternate visualizer/video duplicates of the same song
             var dedupeKey = NormalizeTrackKey(title, artist);
             if (!seenKeys.Add(dedupeKey))
                 continue;
 
-            var dur = ParseDuration(ExtractText(obj["lengthText"]));
-            var thumb = ExtractThumbnailUrl(obj["thumbnail"]);
+            var dur = ParseDuration(obj.TryGetProperty("lengthText", out var lt) ? ExtractText(lt) : null);
+            var thumb = obj.TryGetProperty("thumbnail", out var th) ? ExtractThumbnailUrl(th) : null;
             var hash = Math.Abs(videoId.GetHashCode());
 
             result.Add(new Track
@@ -453,44 +486,8 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return result;
     }
 
-    private static IEnumerable<JsonNode?> FindPanelRenderersWithoutCounterparts(JsonNode? node)
-    {
-        if (node is JsonObject obj)
-        {
-            foreach (var kv in obj)
-            {
-                // Skip counterpart music-video/visualizer duplicates inside playlistPanelVideoWrapperRenderer
-                if (kv.Key == "counterpart")
-                    continue;
-
-                if (kv.Key == "playlistPanelVideoRenderer")
-                    yield return kv.Value;
-
-                foreach (var child in FindPanelRenderersWithoutCounterparts(kv.Value))
-                    yield return child;
-            }
-        }
-        else if (node is JsonArray arr)
-        {
-            foreach (var item in arr)
-            {
-                foreach (var child in FindPanelRenderersWithoutCounterparts(item))
-                    yield return child;
-            }
-        }
-    }
-
-    private static string NormalizeTrackKey(string title, string artist)
-    {
-        var cleanTitle = System.Text.RegularExpressions.Regex
-            .Replace(title, @"\s*[\(\[](?:visualizer|official.*|audio|lyric.*|music video)[\)\]]", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-            .Trim();
-        return $"{cleanTitle}|{artist}".ToLowerInvariant();
-    }
-
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default)
     {
-        // Phase 2.5 wires /youtubei/v1/like/like; update local UI state cleanly for now.
         var existing = _cachedTracks.FirstOrDefault(t => t.Id == trackId);
         if (existing is not null)
         {
@@ -501,7 +498,7 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return Task.FromResult(true);
     }
 
-    private async Task<JsonNode?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct)
+    private async Task<JsonDocument?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct)
     {
         if (_session is null || !_session.IsValid)
             return null;
@@ -539,7 +536,7 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (!string.IsNullOrEmpty(auth))
             request.Headers.TryAddWithoutValidation("Authorization", auth);
 
-        using var response = await _http.SendAsync(request, ct);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (response.Headers.TryGetValues("Set-Cookie", out var setCookies) && _session.MergeSetCookies(setCookies))
         {
             _sessionStore?.Save(_session);
@@ -548,30 +545,33 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (!response.IsSuccessStatusCode)
             return null;
 
-        var raw = await response.Content.ReadAsStringAsync(ct);
-        return JsonNode.Parse(raw);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
     }
 
-    private List<Track> ExtractTracksFromBrowse(JsonNode root)
+    private List<Track> ExtractTracksFromBrowse(JsonElement root)
     {
         var tracks = new List<Track>();
-        foreach (var node in FindNodesByKey(root, "musicResponsiveListItemRenderer"))
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var obj in FindElementsByKey(root, "musicResponsiveListItemRenderer"))
         {
-            if (node is not JsonObject obj)
+            if (obj.ValueKind != JsonValueKind.Object)
                 continue;
 
             var track = ParseTrackFromResponsiveItem(obj);
-            if (track is not null && tracks.All(t => t.Id != track.Id))
+            if (track is not null && seen.Add(track.Id))
                 tracks.Add(track);
         }
 
         return tracks;
     }
 
-    private Track? ParseTrackFromResponsiveItem(JsonObject obj)
+    private Track? ParseTrackFromResponsiveItem(JsonElement obj)
     {
-        var videoId = obj["playlistItemData"]?["videoId"]?.GetValue<string>()
-                      ?? FindFirstStringByKey(obj, "videoId");
+        string? videoId = null;
+        if (TryGetPath(obj, "playlistItemData", "videoId", out var vidEl) && vidEl.ValueKind == JsonValueKind.String)
+            videoId = vidEl.GetString();
+        videoId ??= FindFirstStringByKey(obj, "videoId");
 
         if (string.IsNullOrWhiteSpace(videoId))
             return null;
@@ -584,7 +584,6 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         var parts = metaRaw.Split("•", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var artist = parts.Length > 0 ? parts[0] : "YouTube Music";
 
-        // Filter out view/play counters ("Tocou 29 mi vezes", "12M plays", durations) from album name
         var candidateAlbum = parts.Skip(1).FirstOrDefault(p => !IsNoiseMetadata(p))
                              ?? ExtractFlexColumnText(obj, 2);
         var album = !string.IsNullOrWhiteSpace(candidateAlbum) && !IsNoiseMetadata(candidateAlbum)
@@ -595,7 +594,7 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
                            ?? parts.FirstOrDefault(p => p.Contains(':'));
         var duration = ParseDuration(durationText);
 
-        var thumb = ExtractThumbnailUrl(obj["thumbnail"]);
+        var thumb = obj.TryGetProperty("thumbnail", out var th) ? ExtractThumbnailUrl(th) : null;
         var hash = Math.Abs(videoId.GetHashCode());
 
         return new Track
@@ -617,19 +616,22 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         };
     }
 
-    private Playlist? ParsePlaylistFromTwoRowItem(JsonObject obj, string category)
+    private Playlist? ParsePlaylistFromTwoRowItem(JsonElement obj, string category)
     {
-        var browseId = obj["navigationEndpoint"]?["browseEndpoint"]?["browseId"]?.GetValue<string>();
-        var title = ExtractText(obj["title"]);
+        if (!TryGetPath(obj, "navigationEndpoint", "browseEndpoint", "browseId", out var browseEl) ||
+            browseEl.ValueKind != JsonValueKind.String)
+            return null;
+
+        var browseId = browseEl.GetString();
+        var title = obj.TryGetProperty("title", out var titleEl) ? ExtractText(titleEl) : null;
         if (string.IsNullOrWhiteSpace(browseId) || string.IsNullOrWhiteSpace(title))
             return null;
 
-        // Skip non-playlist artist/watch items if browseId is a channel UC...
         if (browseId.StartsWith("UC", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var subtitle = ExtractText(obj["subtitle"]) ?? "YouTube Music";
-        var thumb = ExtractThumbnailUrl(obj["thumbnailRenderer"]);
+        var subtitle = (obj.TryGetProperty("subtitle", out var subEl) ? ExtractText(subEl) : null) ?? "YouTube Music";
+        var thumb = obj.TryGetProperty("thumbnailRenderer", out var th) ? ExtractThumbnailUrl(th) : null;
         var hash = Math.Abs(browseId.GetHashCode());
 
         return new Playlist
@@ -649,55 +651,93 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         };
     }
 
-    private static bool IsResponseLoggedIn(JsonNode? root)
+    private static bool IsResponseLoggedIn(JsonElement root)
     {
-        if (root is null) return false;
-        if (FindNodesByKey(root, "activeAccountHeaderRenderer").Any())
+        if (FindFirstElementByKey(root, "activeAccountHeaderRenderer").HasValue)
             return true;
 
-        var raw = root.ToJsonString();
-        return raw.Contains("\"logged_in\",\"value\":\"1\"", StringComparison.Ordinal);
+        foreach (var param in FindElementsByKey(root, "params"))
+        {
+            if (param.ValueKind != JsonValueKind.Array)
+                continue;
+
+            foreach (var entry in param.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.Object &&
+                    entry.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String && k.GetString() == "logged_in" &&
+                    entry.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String && v.GetString() == "1")
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
-    private static string? ExtractAccountName(JsonNode? root)
+    private static string? ExtractAccountName(JsonElement root)
     {
-        if (root is null) return null;
-        var header = FindNodesByKey(root, "activeAccountHeaderRenderer").FirstOrDefault();
-        return ExtractText(header?["accountName"]);
+        var header = FindFirstElementByKey(root, "activeAccountHeaderRenderer");
+        if (header is { } h && h.TryGetProperty("accountName", out var nameEl))
+            return ExtractText(nameEl);
+        return null;
     }
 
-    private static string? ExtractFlexColumnText(JsonObject item, int index)
+    private static string? ExtractFlexColumnText(JsonElement item, int index)
     {
-        var cols = item["flexColumns"]?.AsArray();
-        if (cols is null || index >= cols.Count)
+        if (!item.TryGetProperty("flexColumns", out var cols) || cols.ValueKind != JsonValueKind.Array)
             return null;
 
-        return ExtractText(cols[index]?["musicResponsiveListItemFlexColumnRenderer"]?["text"]);
+        int i = 0;
+        foreach (var col in cols.EnumerateArray())
+        {
+            if (i++ == index)
+            {
+                return TryGetPath(col, "musicResponsiveListItemFlexColumnRenderer", "text", out var textEl)
+                    ? ExtractText(textEl)
+                    : null;
+            }
+        }
+        return null;
     }
 
-    private static string? ExtractFixedColumnText(JsonObject item, int index)
+    private static string? ExtractFixedColumnText(JsonElement item, int index)
     {
-        var cols = item["fixedColumns"]?.AsArray();
-        if (cols is null || index >= cols.Count)
+        if (!item.TryGetProperty("fixedColumns", out var cols) || cols.ValueKind != JsonValueKind.Array)
             return null;
 
-        return ExtractText(cols[index]?["musicResponsiveListItemFixedColumnRenderer"]?["text"]);
+        int i = 0;
+        foreach (var col in cols.EnumerateArray())
+        {
+            if (i++ == index)
+            {
+                return TryGetPath(col, "musicResponsiveListItemFixedColumnRenderer", "text", out var textEl)
+                    ? ExtractText(textEl)
+                    : null;
+            }
+        }
+        return null;
     }
 
-    private static string? ExtractText(JsonNode? node)
+    private static string? ExtractText(JsonElement node)
     {
-        if (node is null) return null;
-        if (node["simpleText"] is JsonValue sv)
-            return sv.GetValue<string>();
+        if (node.ValueKind != JsonValueKind.Object)
+            return null;
 
-        if (node["runs"] is JsonArray runs)
+        if (node.TryGetProperty("simpleText", out var sv) && sv.ValueKind == JsonValueKind.String)
+            return sv.GetString();
+
+        if (node.TryGetProperty("runs", out var runs) && runs.ValueKind == JsonValueKind.Array)
         {
             var sb = new StringBuilder();
-            foreach (var r in runs)
+            foreach (var r in runs.EnumerateArray())
             {
-                var t = r?["text"]?.GetValue<string>();
-                if (!string.IsNullOrEmpty(t))
-                    sb.Append(t);
+                if (r.ValueKind == JsonValueKind.Object &&
+                    r.TryGetProperty("text", out var t) &&
+                    t.ValueKind == JsonValueKind.String)
+                {
+                    sb.Append(t.GetString());
+                }
             }
             var str = sb.ToString().Trim();
             return str.Length > 0 ? str : null;
@@ -706,63 +746,150 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return null;
     }
 
-    private static string? ExtractThumbnailUrl(JsonNode? node)
+    private static string? ExtractThumbnailUrl(JsonElement node)
     {
-        if (node is null) return null;
-        var thumbs = FindNodesByKey(node, "thumbnails").FirstOrDefault()?.AsArray();
-        if (thumbs is null || thumbs.Count == 0)
+        var thumbs = FindFirstElementByKey(node, "thumbnails");
+        if (thumbs is not { ValueKind: JsonValueKind.Array } arr)
             return null;
 
-        var best = thumbs.LastOrDefault()?["url"]?.GetValue<string>();
+        string? best = null;
+        foreach (var entry in arr.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.Object &&
+                entry.TryGetProperty("url", out var urlEl) &&
+                urlEl.ValueKind == JsonValueKind.String)
+            {
+                best = urlEl.GetString();
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(best))
             return null;
 
         if (best.StartsWith("//"))
             best = "https:" + best;
 
-        // Upgrade tiny Googleusercontent thumbnails (=w120-h120-l90-rj) to crisp native 544x544 HD artwork
+        // Keep clean base URL; ArtworkCache dynamically requests 120px/256px/544px per slot size
         if (best.Contains("googleusercontent.com", StringComparison.OrdinalIgnoreCase))
-        {
-            best = System.Text.RegularExpressions.Regex.Replace(
-                best,
-                @"=w\d+-h\d+[^&\s]*$",
-                "=w544-h544-l90-rj");
-        }
+            best = GoogleThumbSuffixRegex().Replace(best, "=w544-h544-l90-rj");
 
         return best;
     }
 
-    private static IEnumerable<JsonNode?> FindNodesByKey(JsonNode? node, string key)
+    private static bool TryGetPath(JsonElement root, string p1, string p2, out JsonElement result)
     {
-        if (node is JsonObject obj)
-        {
-            foreach (var kv in obj)
-            {
-                if (kv.Key == key)
-                    yield return kv.Value;
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty(p1, out var e1) && e1.ValueKind == JsonValueKind.Object &&
+            e1.TryGetProperty(p2, out result))
+            return true;
 
-                foreach (var child in FindNodesByKey(kv.Value, key))
-                    yield return child;
-            }
-        }
-        else if (node is JsonArray arr)
+        result = default;
+        return false;
+    }
+
+    private static bool TryGetPath(JsonElement root, string p1, string p2, string p3, out JsonElement result)
+    {
+        if (TryGetPath(root, p1, p2, out var e2) && e2.ValueKind == JsonValueKind.Object &&
+            e2.TryGetProperty(p3, out result))
+            return true;
+
+        result = default;
+        return false;
+    }
+
+    private static IEnumerable<JsonElement> FindElementsByKey(JsonElement root, string key)
+    {
+        var stack = new Stack<JsonElement>();
+        stack.Push(root);
+
+        while (stack.Count > 0)
         {
-            foreach (var item in arr)
+            var current = stack.Pop();
+            if (current.ValueKind == JsonValueKind.Object)
             {
-                foreach (var child in FindNodesByKey(item, key))
-                    yield return child;
+                foreach (var prop in current.EnumerateObject())
+                {
+                    if (prop.NameEquals(key))
+                        yield return prop.Value;
+
+                    if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        stack.Push(prop.Value);
+                }
+            }
+            else if (current.ValueKind == JsonValueKind.Array)
+            {
+                // Push in reverse so order stays natural left-to-right
+                var len = current.GetArrayLength();
+                for (int i = len - 1; i >= 0; i--)
+                {
+                    var item = current[i];
+                    if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        stack.Push(item);
+                }
             }
         }
     }
 
-    private static string? FindFirstStringByKey(JsonNode? node, string key)
+    private static IEnumerable<JsonElement> FindPanelRenderersWithoutCounterparts(JsonElement root)
     {
-        foreach (var match in FindNodesByKey(node, key))
+        var stack = new Stack<JsonElement>();
+        stack.Push(root);
+
+        while (stack.Count > 0)
         {
-            if (match is JsonValue val && val.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s))
-                return s;
+            var current = stack.Pop();
+            if (current.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in current.EnumerateObject())
+                {
+                    if (prop.NameEquals("counterpart"))
+                        continue;
+
+                    if (prop.NameEquals("playlistPanelVideoRenderer"))
+                        yield return prop.Value;
+
+                    if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        stack.Push(prop.Value);
+                }
+            }
+            else if (current.ValueKind == JsonValueKind.Array)
+            {
+                var len = current.GetArrayLength();
+                for (int i = len - 1; i >= 0; i--)
+                {
+                    var item = current[i];
+                    if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        stack.Push(item);
+                }
+            }
+        }
+    }
+
+    private static JsonElement? FindFirstElementByKey(JsonElement root, string key)
+    {
+        foreach (var el in FindElementsByKey(root, key))
+            return el;
+        return null;
+    }
+
+    private static string? FindFirstStringByKey(JsonElement root, string key)
+    {
+        foreach (var el in FindElementsByKey(root, key))
+        {
+            if (el.ValueKind == JsonValueKind.String)
+            {
+                var s = el.GetString();
+                if (!string.IsNullOrWhiteSpace(s))
+                    return s;
+            }
         }
         return null;
+    }
+
+    private static string NormalizeTrackKey(string title, string artist)
+    {
+        var cleanTitle = NoiseTitleSuffixRegex().Replace(title, string.Empty).Trim();
+        return $"{cleanTitle}|{artist}".ToLowerInvariant();
     }
 
     private static TimeSpan ParseDuration(string? raw)
@@ -801,6 +928,12 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             return $"{char.ToUpperInvariant(words[0][0])}{char.ToUpperInvariant(words[1][0])}";
         return title.Length >= 2 ? title[..2].ToUpperInvariant() : title.ToUpperInvariant();
     }
+
+    [GeneratedRegex(@"=w\d+-h\d+[^&\s]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex GoogleThumbSuffixRegex();
+
+    [GeneratedRegex(@"\s*[\(\[](?:visualizer|official.*|audio|lyric.*|music video)[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NoiseTitleSuffixRegex();
 
     public void Dispose() => _http.Dispose();
 }

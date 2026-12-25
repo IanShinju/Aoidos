@@ -15,6 +15,10 @@ public sealed partial class LibraryViewModel : ViewModelBase
     private readonly Func<Playlist, Task> _playPlaylist;
     private readonly Func<(string? TrackId, bool IsPlaying)> _getPlaybackState;
 
+    private bool _playlistsLoaded;
+    private bool _likedLoaded;
+    private bool _historyLoaded;
+
     public LibraryViewModel(
         IYtMusicClient client,
         Func<Track, IReadOnlyList<Track>, Task> playTrack,
@@ -50,6 +54,8 @@ public sealed partial class LibraryViewModel : ViewModelBase
         IsPlaylistsTab = true;
         IsLikedTab = false;
         IsHistoryTab = false;
+        if (!_playlistsLoaded)
+            _ = LoadPlaylistsTabAsync();
     }
 
     [RelayCommand]
@@ -58,6 +64,8 @@ public sealed partial class LibraryViewModel : ViewModelBase
         IsPlaylistsTab = false;
         IsLikedTab = true;
         IsHistoryTab = false;
+        if (!_likedLoaded)
+            _ = LoadLikedTabAsync();
     }
 
     [RelayCommand]
@@ -66,18 +74,42 @@ public sealed partial class LibraryViewModel : ViewModelBase
         IsPlaylistsTab = false;
         IsLikedTab = false;
         IsHistoryTab = true;
+        if (!_historyLoaded)
+            _ = LoadHistoryTabAsync();
     }
 
-    public async Task LoadAsync()
+    public void ResetCache()
     {
-        var playlists = await _client.GetUserPlaylistsAsync();
-        var liked = await _client.GetLikedTracksAsync();
-        var history = await _client.GetHistoryTracksAsync();
-        var (currentId, isPlaying) = _getPlaybackState();
+        _playlistsLoaded = false;
+        _likedLoaded = false;
+        _historyLoaded = false;
+        Playlists.Clear();
+        LikedTracks.Clear();
+        HistoryTracks.Clear();
+    }
 
+    public Task LoadAsync()
+    {
+        ResetCache();
+        if (IsLikedTab) return LoadLikedTabAsync();
+        if (IsHistoryTab) return LoadHistoryTabAsync();
+        return LoadPlaylistsTabAsync();
+    }
+
+    private async Task LoadPlaylistsTabAsync()
+    {
+        _playlistsLoaded = true;
+        var playlists = await _client.GetUserPlaylistsAsync();
         Playlists.Clear();
         foreach (var pl in playlists)
             Playlists.Add(new PlaylistCardViewModel(pl, _openPlaylist, _playPlaylist));
+    }
+
+    private async Task LoadLikedTabAsync()
+    {
+        _likedLoaded = true;
+        var liked = await _client.GetLikedTracksAsync();
+        var (currentId, isPlaying) = _getPlaybackState();
 
         LikedTracks.Clear();
         for (int i = 0; i < liked.Count; i++)
@@ -85,6 +117,13 @@ public sealed partial class LibraryViewModel : ViewModelBase
             LikedTracks.Add(new TrackRowViewModel(
                 liked[i], i + 1, t => _playTrack(t, liked), _toggleLike, currentId, isPlaying));
         }
+    }
+
+    private async Task LoadHistoryTabAsync()
+    {
+        _historyLoaded = true;
+        var history = await _client.GetHistoryTracksAsync();
+        var (currentId, isPlaying) = _getPlaybackState();
 
         HistoryTracks.Clear();
         for (int i = 0; i < history.Count; i++)
@@ -103,6 +142,7 @@ public sealed partial class LibraryViewModel : ViewModelBase
     public async Task SyncLikedStateAsync(string trackId, bool liked)
     {
         foreach (var t in HistoryTracks.Where(x => x.Track.Id == trackId)) t.IsLiked = liked;
-        await LoadAsync();
+        if (_likedLoaded)
+            await LoadLikedTabAsync();
     }
 }

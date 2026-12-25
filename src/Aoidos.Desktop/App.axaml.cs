@@ -3,6 +3,7 @@ using Aoidos.Audio.Queue;
 using Aoidos.Core.Models;
 using Aoidos.Core.Providers;
 using Aoidos.Core.Services;
+using Aoidos.Desktop.Controls;
 using Aoidos.Desktop.ViewModels;
 using Aoidos.Desktop.Views;
 using Avalonia;
@@ -212,13 +213,40 @@ public partial class App : Application
         RestoreMainWindow();
     }
 
+    public void HideMainWindowToTray()
+    {
+        if (_isShuttingDown)
+            return;
+
+        DisposeMiniPlayer();
+        _mainWindow?.Hide();
+        _mainViewModel?.SetUiVisible(false);
+        ArtworkCache.TrimToRecent(10);
+        MemoryTrimmer.ScheduleTrim(600);
+    }
+
+    private void DisposeMiniPlayer()
+    {
+        if (_miniPlayer is null)
+            return;
+
+        var mini = _miniPlayer;
+        _miniPlayer = null;
+        try
+        {
+            mini.ExpandRequested -= RestoreMainWindow;
+            mini.Hide();
+            mini.Close();
+        }
+        catch { }
+    }
+
     private void RestoreMainWindow()
     {
         if (_isShuttingDown)
             return;
 
-        if (_miniPlayer is { IsVisible: true })
-            _miniPlayer.Hide();
+        DisposeMiniPlayer();
 
         if (_mainWindow is null)
             return;
@@ -227,6 +255,7 @@ public partial class App : Application
         if (_mainWindow.WindowState == WindowState.Minimized)
             _mainWindow.WindowState = WindowState.Normal;
         _mainWindow.Activate();
+        _mainViewModel?.SetUiVisible(true);
     }
 
     private void ToggleMiniPlayer()
@@ -234,22 +263,21 @@ public partial class App : Application
         if (_isShuttingDown || _mainViewModel is null)
             return;
 
-        if (_miniPlayer is null)
+        if (_miniPlayer is { IsVisible: true })
         {
-            _miniPlayer = new MiniPlayerWindow { DataContext = _mainViewModel };
-            _miniPlayer.ExpandRequested += RestoreMainWindow;
+            RestoreMainWindow();
+            return;
         }
 
-        if (_miniPlayer.IsVisible)
-        {
-            _miniPlayer.Hide();
-            RestoreMainWindow();
-        }
-        else
-        {
-            _mainWindow?.Hide();
-            _miniPlayer.Show();
-            _miniPlayer.Activate();
-        }
+        _mainWindow?.Hide();
+        var mini = new MiniPlayerWindow { DataContext = _mainViewModel };
+        mini.ExpandRequested += RestoreMainWindow;
+        mini.Closed += (_, _) => { if (ReferenceEquals(_miniPlayer, mini)) _miniPlayer = null; };
+        _miniPlayer = mini;
+        mini.Show();
+        mini.Activate();
+        _mainViewModel.SetUiVisible(true);
+        ArtworkCache.TrimToRecent(12);
+        MemoryTrimmer.ScheduleTrim(800);
     }
 }

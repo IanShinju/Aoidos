@@ -6,8 +6,9 @@
           BorderBrush="#16FFFFFF"
           BorderThickness="1">
     <Grid>
-      <!-- Subtle decorative concentric acoustic line -->
-      <Ellipse Width="120"
+      <!-- Subtle decorative concentric acoustic line (hidden once real cover loads) -->
+      <Ellipse Name="AccentRing"
+               Width="120"
                Height="120"
                HorizontalAlignment="Right"
                VerticalAlignment="Bottom"
@@ -33,17 +34,10 @@
                  Foreground="#DCE2EC"
                  LetterSpacing="1" />
 
-      <!-- Real YouTube Music album/single cover (fades in smoothly when loaded) -->
+      <!-- Real YouTube Music album/single cover (zero per-item Transition allocation) -->
       <Image Name="ArtworkImage"
              Stretch="UniformToFill"
-             Opacity="0"
-             IsVisible="False">
-        <Image.Transitions>
-          <Transitions>
-            <DoubleTransition Property="Opacity" Duration="0:0:0.20" Easing="CubicEaseOut" />
-          </Transitions>
-        </Image.Transitions>
-      </Image>
+             IsVisible="False" />
     </Grid>
   </Border>
 </UserControl>

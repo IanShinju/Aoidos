@@ -19,12 +19,17 @@ public sealed partial class LrcLibLyricsProvider : ILyricsProvider, IDisposable
 
     public LrcLibLyricsProvider()
     {
-        _http = new HttpClient
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+            MaxConnectionsPerServer = 2
+        };
+        _http = new HttpClient(handler)
         {
             BaseAddress = new Uri("https://lrclib.net"),
             Timeout = TimeSpan.FromSeconds(10)
         };
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Aoidos/0.1 (https://github.com/aoidos)");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Aoidos/0.3 (https://github.com/IanShinju/Aoidos)");
     }
 
     public async Task<LyricsResult?> GetLyricsAsync(Track track, CancellationToken ct = default)
