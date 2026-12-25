@@ -12,8 +12,9 @@
           Padding="16,0">
     <Grid ColumnDefinitions="1*, 1.45*, 1*">
 
-      <!-- Left: Now Playing Info -->
+      <!-- Left: Now Playing Info (or calm M1 logo pattern when idle) -->
       <Grid Grid.Column="0" ColumnDefinitions="62,*,Auto" VerticalAlignment="Center">
+        <!-- Active Track Cover -->
         <controls:CoverArtControl Grid.Column="0"
                                   Width="50"
                                   Height="50"
@@ -23,26 +24,65 @@
                                   EndHex="{Binding CoverEndHex}"
                                   Monogram="{Binding CoverMonogram}"
                                   MonogramFontSize="15"
-                                  ArtCornerRadius="4" />
+                                  ArtCornerRadius="4"
+                                  IsVisible="{Binding HasTrack}" />
+
+        <!-- Idle Empty Pattern Tile (M1 Logo Motif) -->
+        <Border Grid.Column="0"
+                Width="50"
+                Height="50"
+                HorizontalAlignment="Left"
+                CornerRadius="4"
+                Background="{DynamicResource BrushCardBg}"
+                BorderBrush="{DynamicResource BrushBorderSubtle}"
+                BorderThickness="1"
+                ClipToBounds="True"
+                IsVisible="{Binding !HasTrack}">
+          <Grid>
+            <Ellipse Width="58"
+                     Height="58"
+                     HorizontalAlignment="Right"
+                     VerticalAlignment="Bottom"
+                     Margin="0,0,-22,-22"
+                     Stroke="#18D4A574"
+                     StrokeThickness="1"
+                     IsHitTestVisible="False" />
+            <PathIcon Data="{StaticResource IconBrandAoidos}"
+                      Width="20"
+                      Height="20"
+                      Foreground="{DynamicResource BrushAccent}"
+                      Opacity="0.62"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+          </Grid>
+        </Border>
 
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="{Binding TrackTitle}"
                      FontSize="13.5"
                      FontWeight="SemiBold"
                      Foreground="{DynamicResource BrushTextPrimary}"
-                     TextTrimming="CharacterEllipsis" />
+                     TextTrimming="CharacterEllipsis"
+                     IsVisible="{Binding HasTrack}" />
+          <TextBlock Text="{Binding TrackTitle}"
+                     FontSize="13"
+                     FontWeight="Medium"
+                     Foreground="{DynamicResource BrushTextSecondary}"
+                     TextTrimming="CharacterEllipsis"
+                     IsVisible="{Binding !HasTrack}" />
           <TextBlock Text="{Binding TrackArtist}"
                      FontSize="12"
-                     Foreground="{DynamicResource BrushTextSecondary}"
+                     Foreground="{DynamicResource BrushTextMuted}"
                      TextTrimming="CharacterEllipsis" />
         </StackPanel>
 
-        <!-- Vibin Resonance Spark (Like) -->
+        <!-- Vibin Resonance Spark (only visible when a track is loaded) -->
         <Button Grid.Column="2"
                 Classes="icon-btn"
                 Width="32"
                 Height="32"
                 Command="{Binding ToggleLikeCommand}"
+                IsVisible="{Binding HasTrack}"
                 ToolTip.Tip="Salvar nos favoritos">
           <Panel>
             <PathIcon Data="{StaticResource IconSparkOutline}"
@@ -60,7 +100,11 @@
       </Grid>
 
       <!-- Center: Transport Controls + Always-Visible Seekbar -->
-      <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Margin="16,0">
+      <StackPanel Grid.Column="1"
+                  VerticalAlignment="Center"
+                  HorizontalAlignment="Stretch"
+                  Margin="16,0"
+                  IsEnabled="{Binding HasTrack}">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12">
           <!-- Shuffle -->
           <Button Classes="icon-btn"

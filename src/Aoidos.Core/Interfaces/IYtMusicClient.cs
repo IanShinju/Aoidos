@@ -11,5 +11,6 @@ public interface IYtMusicClient
     Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default);
     Task<IReadOnlyList<Track>> GetHistoryTracksAsync(CancellationToken ct = default);
     Task<SearchResult> SearchAsync(string query, CancellationToken ct = default);
+    Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default);
     Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default);
 }

@@ -49,13 +49,16 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
     private bool _isQueueTab;
 
     [ObservableProperty]
-    private string _trackTitle = "Vento de Éolo";
+    private bool _hasTrack;
 
     [ObservableProperty]
-    private string _trackArtist = "Lira & Bruma";
+    private string _trackTitle = string.Empty;
 
     [ObservableProperty]
-    private string _trackAlbum = "Caderno do Mar Egeu";
+    private string _trackArtist = string.Empty;
+
+    [ObservableProperty]
+    private string _trackAlbum = string.Empty;
 
     [ObservableProperty]
     private string? _coverImageUrl;
@@ -190,8 +193,14 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
+            HasTrack = track is not null;
             if (track is null)
+            {
+                Lines.Clear();
+                HasLyrics = false;
+                ActiveLyricText = null;
                 return;
+            }
 
             TrackTitle = track.Title;
             TrackArtist = track.Artist;

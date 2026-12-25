@@ -16,11 +16,13 @@ namespace Aoidos.Desktop;
 
 public partial class App : Application
 {
+    private IClassicDesktopStyleApplicationLifetime? _desktop;
     private MainWindowViewModel? _mainViewModel;
     private MainWindow? _mainWindow;
     private MiniPlayerWindow? _miniPlayer;
     private TrayIcon? _trayIcon;
     private RegisteredWaitHandle? _activateRegistration;
+    private bool _isShuttingDown;
 
     public override void Initialize()
     {
@@ -31,6 +33,7 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            _desktop = desktop;
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             var prefsStore = new LocalPreferencesStore();
@@ -38,7 +41,10 @@ public partial class App : Application
             var router = new MusicProviderRouter(preferences, prefsStore);
             var lyrics = new LrcLibLyricsProvider();
             var audio = new YouTubeAudioEngine();
-            var queue = new PlaybackQueueManager(audio);
+            var queue = new PlaybackQueueManager(
+                audio,
+                (seed, ct) => router.GetUpNextRadioAsync(seed, ct),
+                preferences.AutoplayRadio);
 
             _mainViewModel = new MainWindowViewModel(router, audio, queue, lyrics, preferences, prefsStore);
             _mainViewModel.MiniPlayerToggleRequested += ToggleMiniPlayer;
@@ -49,7 +55,7 @@ public partial class App : Application
             };
 
             desktop.MainWindow = _mainWindow;
-            SetupSystemTray(desktop, audio);
+            SetupSystemTray(audio);
 
             if (Program.ActivateWaitHandle is not null)
             {
@@ -61,13 +67,7 @@ public partial class App : Application
                     executeOnlyOnce: false);
             }
 
-            desktop.ShutdownRequested += (_, _) =>
-            {
-                _activateRegistration?.Unregister(null);
-                _trayIcon?.Dispose();
-                _miniPlayer?.Close();
-                _mainViewModel?.Dispose();
-            };
+            desktop.Exit += (_, _) => CleanupResources();
 
             _ = _mainViewModel.InitializeAsync();
         }
@@ -75,7 +75,71 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private void SetupSystemTray(IClassicDesktopStyleApplicationLifetime desktop, YouTubeAudioEngine audio)
+    /// <summary>
+    /// Clean, crash-free shutdown safe to call from the Win32 TrayIcon menu, titlebar Close button, or Alt+F4.
+    /// Defers teardown onto the next UI dispatcher tick so native menu callbacks unwind safely first.
+    /// </summary>
+    public void RequestShutdown()
+    {
+        if (_isShuttingDown)
+            return;
+
+        _isShuttingDown = true;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (_trayIcon is not null)
+                    _trayIcon.IsVisible = false;
+
+                if (_miniPlayer is not null)
+                {
+                    _miniPlayer.Hide();
+                    _miniPlayer.Close();
+                    _miniPlayer = null;
+                }
+
+                if (_mainWindow is not null)
+                {
+                    _mainWindow.AllowActualClose = true;
+                    _mainWindow.Close();
+                }
+
+                CleanupResources();
+                _desktop?.Shutdown(0);
+            }
+            catch
+            {
+                Environment.Exit(0);
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void CleanupResources()
+    {
+        try { _activateRegistration?.Unregister(null); } catch { }
+        _activateRegistration = null;
+
+        if (_trayIcon is not null)
+        {
+            try
+            {
+                _trayIcon.IsVisible = false;
+                _trayIcon.Dispose();
+            }
+            catch { }
+            _trayIcon = null;
+        }
+
+        if (_mainViewModel is not null)
+        {
+            try { _mainViewModel.Dispose(); } catch { }
+            _mainViewModel = null;
+        }
+    }
+
+    private void SetupSystemTray(YouTubeAudioEngine audio)
     {
         try
         {
@@ -98,12 +162,7 @@ public partial class App : Application
             prevItem.Click += (_, _) => _mainViewModel?.PlayerBar.PreviousCommand.Execute(null);
 
             var exitItem = new NativeMenuItem("Sair do Aoidos");
-            exitItem.Click += (_, _) =>
-            {
-                if (_mainWindow is not null)
-                    _mainWindow.AllowActualClose = true;
-                desktop.Shutdown();
-            };
+            exitItem.Click += (_, _) => RequestShutdown();
 
             trayMenu.Add(openItem);
             trayMenu.Add(miniItem);
@@ -128,19 +187,22 @@ public partial class App : Application
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_trayIcon is not null && track is not null)
+                    if (_trayIcon is not null && !_isShuttingDown && track is not null)
                         _trayIcon.ToolTipText = $"Aoidos — {track.Title} · {track.Artist}";
                 });
             };
         }
         catch
         {
-            // Graceful fallback on headless/non-tray environments
+            // Graceful fallback on non-tray environments
         }
     }
 
     private void BringActiveWindowToFront()
     {
+        if (_isShuttingDown)
+            return;
+
         if (_miniPlayer is { IsVisible: true })
         {
             _miniPlayer.Activate();
@@ -152,6 +214,9 @@ public partial class App : Application
 
     private void RestoreMainWindow()
     {
+        if (_isShuttingDown)
+            return;
+
         if (_miniPlayer is { IsVisible: true })
             _miniPlayer.Hide();
 
@@ -166,7 +231,7 @@ public partial class App : Application
 
     private void ToggleMiniPlayer()
     {
-        if (_mainViewModel is null)
+        if (_isShuttingDown || _mainViewModel is null)
             return;
 
         if (_miniPlayer is null)

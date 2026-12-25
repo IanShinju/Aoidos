@@ -199,6 +199,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             {
                 if (_waveOut.PlaybackState != PlaybackState.Playing)
                 {
+                    _manualStop = false;
                     _waveOut.Play();
                     _isPlaying = true;
                     StartTimerLocked();
@@ -230,6 +231,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         TimeSpan currentPos;
         lock (_sync)
         {
+            _manualStop = true;
             if (_waveOut is not null && _waveOut.PlaybackState == PlaybackState.Playing)
                 _waveOut.Pause();
 
@@ -496,13 +498,12 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             if (_manualStop || _disposed)
                 return;
 
+            var wasPlaying = _isPlaying;
             _isPlaying = false;
             StopTimerLocked();
 
-            shouldTriggerEnded = e.Exception is null &&
-                                 _reader is not null &&
-                                 _reader.TotalTime > TimeSpan.Zero &&
-                                 (_reader.TotalTime - _reader.CurrentTime).TotalSeconds <= 2.5;
+            // Natural EOF: WaveOut stopped while playing with no manual stop/pause and no error
+            shouldTriggerEnded = wasPlaying && e.Exception is null;
         }
 
         if (e.Exception is not null)
@@ -609,11 +610,10 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
         _disposed = true;
         try { _preloadCts.Cancel(); } catch { }
-        _preloadCts.Dispose();
-        _preloadSignal.Dispose();
+        try { _preloadCts.Dispose(); } catch { }
         CancelAndStopCurrent();
-        _positionTimer?.Dispose();
-        _mockFallback.Dispose();
-        _directHttp.Dispose();
+        try { _positionTimer?.Dispose(); } catch { }
+        try { _mockFallback.Dispose(); } catch { }
+        try { _directHttp.Dispose(); } catch { }
     }
 }

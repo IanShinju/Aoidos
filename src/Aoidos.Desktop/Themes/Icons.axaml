@@ -42,6 +42,7 @@
   <StreamGeometry x:Key="IconVolumeMute">M11.3 5.2C11.9 4.7 12.8 5.2 12.8 6V18C12.8 18.8 11.9 19.3 11.3 18.8L7.2 15.5H4.5C3.7 15.5 3 14.8 3 14V10C3 9.2 3.7 8.5 4.5 8.5H7.2L11.3 5.2ZM16.3 9.3C16.7 8.9 17.3 8.9 17.7 9.3L19 10.6L20.3 9.3C20.7 8.9 21.3 8.9 21.7 9.3C22.1 9.7 22.1 10.3 21.7 10.7L20.4 12L21.7 13.3C22.1 13.7 22.1 14.3 21.7 14.7C21.3 15.1 20.7 15.1 20.3 14.7L19 13.4L17.7 14.7C17.3 15.1 16.7 15.1 16.3 14.7C15.9 14.3 15.9 13.7 16.3 13.3L17.6 12L16.3 10.7C15.9 10.3 15.9 9.7 16.3 9.3Z</StreamGeometry>
 
   <!-- Window Caption Controls -->
+  <StreamGeometry x:Key="IconChevronDown">M5.3 8.6C4.9 9 4.9 9.6 5.3 10L11.3 16C11.7 16.4 12.3 16.4 12.7 16L18.7 10C19.1 9.6 19.1 9 18.7 8.6C18.3 8.2 17.7 8.2 17.3 8.6L12 13.9L6.7 8.6C6.3 8.2 5.7 8.2 5.3 8.6Z</StreamGeometry>
   <StreamGeometry x:Key="IconMinimize">M5 12H19V13.6H5V12Z</StreamGeometry>
   <StreamGeometry x:Key="IconMaximize">M5 5H19V19H5V5ZM6.6 6.6V17.4H17.4V6.6H6.6Z</StreamGeometry>
   <StreamGeometry x:Key="IconClose">M6.2 5L12 10.8L17.8 5L19 6.2L13.2 12L19 17.8L17.8 19L12 13.2L6.2 19L5 17.8L10.8 12L5 6.2L6.2 5Z</StreamGeometry>

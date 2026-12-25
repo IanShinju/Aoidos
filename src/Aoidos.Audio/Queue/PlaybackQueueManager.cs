@@ -6,80 +6,141 @@ namespace Aoidos.Audio.Queue;
 public sealed class PlaybackQueueManager : IDisposable
 {
     private readonly IAudioEngine _engine;
+    private readonly Func<Track, CancellationToken, Task<IReadOnlyList<Track>>>? _radioFetcher;
     private readonly List<Track> _queue = [];
+    private readonly object _queueLock = new();
+    private readonly SemaphoreSlim _refillLock = new(1, 1);
     private int _currentIndex = -1;
 
-    public PlaybackQueueManager(IAudioEngine engine)
+    public PlaybackQueueManager(
+        IAudioEngine engine,
+        Func<Track, CancellationToken, Task<IReadOnlyList<Track>>>? radioFetcher = null,
+        bool autoplayEnabled = true)
     {
         _engine = engine;
+        _radioFetcher = radioFetcher;
+        AutoplayEnabled = autoplayEnabled;
         _engine.TrackEnded += OnTrackEnded;
     }
 
-    public IReadOnlyList<Track> Queue => _queue;
+    public IReadOnlyList<Track> Queue
+    {
+        get { lock (_queueLock) return _queue.ToList(); }
+    }
+
     public int CurrentIndex => _currentIndex;
-    public Track? CurrentTrack => _currentIndex >= 0 && _currentIndex < _queue.Count ? _queue[_currentIndex] : null;
+
+    public Track? CurrentTrack
+    {
+        get
+        {
+            lock (_queueLock)
+                return _currentIndex >= 0 && _currentIndex < _queue.Count ? _queue[_currentIndex] : null;
+        }
+    }
+
     public bool IsShuffle { get; private set; }
     public RepeatMode RepeatMode { get; private set; } = RepeatMode.Off;
+    public bool AutoplayEnabled { get; set; }
 
     public event Action? QueueChanged;
 
     public async Task LoadInitialQueueAsync(IReadOnlyList<Track> tracks, int startIndex = 0, bool autoPlay = false, CancellationToken ct = default)
     {
-        _queue.Clear();
-        _queue.AddRange(tracks);
+        Track? firstTrack;
+        IReadOnlyList<Track> toPreload;
 
-        if (_queue.Count == 0)
-        {
-            _currentIndex = -1;
-            QueueChanged?.Invoke();
-            return;
-        }
-
-        _currentIndex = Math.Clamp(startIndex, 0, _queue.Count - 1);
-        QueueChanged?.Invoke();
-
-        if (autoPlay)
-            await _engine.LoadAndPlayAsync(_queue[_currentIndex], ct);
-        else
-            await _engine.LoadAsync(_queue[_currentIndex], ct);
-
-        // Background-preload current + next 2 tracks locally so playback is instant
-        _engine.PreloadTracks(_queue.Skip(_currentIndex).Take(3));
-    }
-
-    public async Task PlayTrackAsync(Track track, IReadOnlyList<Track>? contextTracks = null, CancellationToken ct = default)
-    {
-        if (contextTracks is { Count: > 0 })
+        lock (_queueLock)
         {
             _queue.Clear();
-            _queue.AddRange(contextTracks);
-            _currentIndex = _queue.FindIndex(t => t.Id == track.Id);
-            if (_currentIndex < 0)
+            _queue.AddRange(tracks);
+
+            if (_queue.Count == 0)
             {
-                _queue.Insert(0, track);
-                _currentIndex = 0;
-            }
-        }
-        else
-        {
-            var existingIdx = _queue.FindIndex(t => t.Id == track.Id);
-            if (existingIdx >= 0)
-            {
-                _currentIndex = existingIdx;
+                _currentIndex = -1;
+                firstTrack = null;
+                toPreload = Array.Empty<Track>();
             }
             else
             {
-                _queue.Insert(Math.Max(0, _currentIndex + 1), track);
-                _currentIndex = Math.Max(0, _currentIndex + 1);
+                _currentIndex = Math.Clamp(startIndex, 0, _queue.Count - 1);
+                firstTrack = _queue[_currentIndex];
+                toPreload = _queue.Skip(_currentIndex).Take(3).ToList();
             }
         }
 
         QueueChanged?.Invoke();
+
+        if (firstTrack is null)
+            return;
+
+        if (autoPlay)
+            await _engine.LoadAndPlayAsync(firstTrack, ct);
+        else
+            await _engine.LoadAsync(firstTrack, ct);
+
+        _engine.PreloadTracks(toPreload);
+        TriggerRadioRefillIfLow(firstTrack);
+    }
+
+    public async Task PlayTrackAsync(
+        Track track,
+        IReadOnlyList<Track>? contextTracks = null,
+        bool startRadio = false,
+        CancellationToken ct = default)
+    {
+        IReadOnlyList<Track> upcomingPreload;
+
+        lock (_queueLock)
+        {
+            if (startRadio)
+            {
+                // Seed a fresh personalized Radio queue starting with the clicked track (like YTM Quick Picks)
+                _queue.Clear();
+                _queue.Add(track);
+                _currentIndex = 0;
+            }
+            else if (contextTracks is { Count: > 0 })
+            {
+                _queue.Clear();
+                _queue.AddRange(contextTracks);
+                _currentIndex = _queue.FindIndex(t => t.Id == track.Id);
+                if (_currentIndex < 0)
+                {
+                    _queue.Insert(0, track);
+                    _currentIndex = 0;
+                }
+            }
+            else
+            {
+                var existingIdx = _queue.FindIndex(t => t.Id == track.Id);
+                if (existingIdx >= 0)
+                {
+                    _currentIndex = existingIdx;
+                }
+                else
+                {
+                    var insertAt = Math.Clamp(_currentIndex + 1, 0, _queue.Count);
+                    _queue.Insert(insertAt, track);
+                    _currentIndex = insertAt;
+                }
+            }
+
+            upcomingPreload = _queue.Skip(_currentIndex + 1).Take(2).ToList();
+        }
+
+        QueueChanged?.Invoke();
+
+        // Start fetching personalized Radio tracks immediately in parallel while this song loads/plays!
+        if (startRadio)
+            _ = RefillRadioAsync(track);
+        else
+            TriggerRadioRefillIfLow(track);
+
         await _engine.LoadAndPlayAsync(track, ct);
 
-        // Background-preload next 2 upcoming tracks in queue
-        if (_currentIndex >= 0)
-            _engine.PreloadTracks(_queue.Skip(_currentIndex + 1).Take(2));
+        if (upcomingPreload.Count > 0)
+            _engine.PreloadTracks(upcomingPreload);
     }
 
     public async Task PlayPlaylistAsync(Playlist playlist, bool shuffle = false, CancellationToken ct = default)
@@ -97,70 +158,91 @@ public sealed class PlaybackQueueManager : IDisposable
 
     public async Task JumpToIndexAsync(int index, CancellationToken ct = default)
     {
-        if (index < 0 || index >= _queue.Count)
-            return;
+        Track target;
+        IReadOnlyList<Track> upcoming;
 
-        _currentIndex = index;
+        lock (_queueLock)
+        {
+            if (index < 0 || index >= _queue.Count)
+                return;
+
+            _currentIndex = index;
+            target = _queue[_currentIndex];
+            upcoming = _queue.Skip(_currentIndex + 1).Take(2).ToList();
+        }
+
         QueueChanged?.Invoke();
-        await _engine.LoadAndPlayAsync(_queue[_currentIndex], ct);
+        await _engine.LoadAndPlayAsync(target, ct);
+
+        if (upcoming.Count > 0)
+            _engine.PreloadTracks(upcoming);
+
+        TriggerRadioRefillIfLow(target);
     }
 
     public async Task NextAsync(CancellationToken ct = default)
     {
-        if (_queue.Count == 0)
+        Track? current = CurrentTrack;
+        if (current is null)
             return;
 
-        if (RepeatMode == RepeatMode.One && CurrentTrack is not null)
+        if (RepeatMode == RepeatMode.One)
         {
             await _engine.SeekAsync(TimeSpan.Zero, ct);
             await _engine.PlayAsync(ct);
             return;
         }
 
-        int nextIndex;
-        if (IsShuffle && _queue.Count > 1)
+        Track? nextTrack = TryAdvanceIndex();
+
+        // Queue reached the end -> fetch fresh Radio tracks so music NEVER stops!
+        if (nextTrack is null && AutoplayEnabled && _radioFetcher is not null)
         {
-            do
-            {
-                nextIndex = Random.Shared.Next(_queue.Count);
-            } while (nextIndex == _currentIndex);
-        }
-        else
-        {
-            nextIndex = _currentIndex + 1;
-            if (nextIndex >= _queue.Count)
-            {
-                if (RepeatMode == RepeatMode.All)
-                    nextIndex = 0;
-                else
-                    return;
-            }
+            var added = await RefillRadioAsync(current, ct);
+            if (added > 0)
+                nextTrack = TryAdvanceIndex();
         }
 
-        _currentIndex = nextIndex;
+        if (nextTrack is null)
+            return;
+
+        IReadOnlyList<Track> upcoming;
+        lock (_queueLock)
+            upcoming = _queue.Skip(_currentIndex + 1).Take(2).ToList();
+
         QueueChanged?.Invoke();
-        await _engine.LoadAndPlayAsync(_queue[_currentIndex], ct);
-        _engine.PreloadTracks(_queue.Skip(_currentIndex + 1).Take(2));
+        await _engine.LoadAndPlayAsync(nextTrack, ct);
+
+        if (upcoming.Count > 0)
+            _engine.PreloadTracks(upcoming);
+
+        TriggerRadioRefillIfLow(nextTrack);
     }
 
     public async Task PreviousAsync(CancellationToken ct = default)
     {
-        if (_queue.Count == 0)
-            return;
-
         if (_engine.Position.TotalSeconds > 3.5)
         {
             await _engine.SeekAsync(TimeSpan.Zero, ct);
             return;
         }
 
-        var prevIndex = _currentIndex - 1;
-        if (prevIndex < 0)
-            prevIndex = RepeatMode == RepeatMode.All ? _queue.Count - 1 : 0;
+        Track? prevTrack;
+        lock (_queueLock)
+        {
+            if (_queue.Count == 0)
+                return;
 
-        _currentIndex = prevIndex;
+            var prevIndex = _currentIndex - 1;
+            if (prevIndex < 0)
+                prevIndex = RepeatMode == RepeatMode.All ? _queue.Count - 1 : 0;
+
+            _currentIndex = prevIndex;
+            prevTrack = _queue[_currentIndex];
+        }
+
         QueueChanged?.Invoke();
-        await _engine.LoadAndPlayAsync(_queue[_currentIndex], ct);
+        await _engine.LoadAndPlayAsync(prevTrack, ct);
     }
 
     public void ToggleShuffle()
@@ -182,13 +264,120 @@ public sealed class PlaybackQueueManager : IDisposable
 
     public IReadOnlyList<(int Index, Track Track)> GetUpNext()
     {
-        if (_queue.Count == 0 || _currentIndex < 0)
-            return Array.Empty<(int, Track)>();
+        lock (_queueLock)
+        {
+            if (_queue.Count == 0 || _currentIndex < 0)
+                return Array.Empty<(int, Track)>();
 
-        var result = new List<(int, Track)>();
-        for (int i = _currentIndex + 1; i < _queue.Count; i++)
-            result.Add((i, _queue[i]));
-        return result;
+            var result = new List<(int, Track)>();
+            for (int i = _currentIndex + 1; i < _queue.Count; i++)
+                result.Add((i, _queue[i]));
+            return result;
+        }
+    }
+
+    private Track? TryAdvanceIndex()
+    {
+        lock (_queueLock)
+        {
+            if (_queue.Count == 0)
+                return null;
+
+            int nextIndex;
+            if (IsShuffle && _queue.Count > 1)
+            {
+                do
+                {
+                    nextIndex = Random.Shared.Next(_queue.Count);
+                } while (nextIndex == _currentIndex);
+            }
+            else
+            {
+                nextIndex = _currentIndex + 1;
+                if (nextIndex >= _queue.Count)
+                {
+                    if (RepeatMode == RepeatMode.All)
+                        nextIndex = 0;
+                    else
+                        return null;
+                }
+            }
+
+            _currentIndex = nextIndex;
+            return _queue[_currentIndex];
+        }
+    }
+
+    private void TriggerRadioRefillIfLow(Track seed)
+    {
+        if (!AutoplayEnabled || _radioFetcher is null)
+            return;
+
+        int remaining;
+        lock (_queueLock)
+            remaining = _queue.Count - (_currentIndex + 1);
+
+        if (remaining <= 3)
+            _ = RefillRadioAsync(seed);
+    }
+
+    private async Task<int> RefillRadioAsync(Track seed, CancellationToken ct = default)
+    {
+        if (_radioFetcher is null)
+            return 0;
+
+        if (!await _refillLock.WaitAsync(0, ct).ConfigureAwait(false))
+            return 0;
+
+        try
+        {
+            var radioTracks = await _radioFetcher(seed, ct).ConfigureAwait(false);
+            if (radioTracks.Count == 0)
+                return 0;
+
+            var newlyAdded = new List<Track>();
+            IReadOnlyList<Track> toPreload;
+
+            lock (_queueLock)
+            {
+                var existingIds = new HashSet<string>(_queue.Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
+                foreach (var rt in radioTracks)
+                {
+                    if (existingIds.Add(rt.Id))
+                    {
+                        _queue.Add(rt);
+                        newlyAdded.Add(rt);
+                    }
+                }
+
+                // Keep queue history bounded to avoid unbounded growth in long sessions
+                if (_queue.Count > 120 && _currentIndex > 40)
+                {
+                    int trim = _currentIndex - 20;
+                    _queue.RemoveRange(0, trim);
+                    _currentIndex -= trim;
+                }
+
+                toPreload = _queue.Skip(_currentIndex + 1).Take(2).ToList();
+            }
+
+            if (newlyAdded.Count > 0)
+            {
+                QueueChanged?.Invoke();
+                if (toPreload.Count > 0)
+                    _engine.PreloadTracks(toPreload);
+            }
+
+            return newlyAdded.Count;
+        }
+        catch
+        {
+            return 0;
+        }
+        finally
+        {
+            _refillLock.Release();
+        }
     }
 
     private async void OnTrackEnded()
@@ -215,5 +404,6 @@ public sealed class PlaybackQueueManager : IDisposable
     public void Dispose()
     {
         _engine.TrackEnded -= OnTrackEnded;
+        _refillLock.Dispose();
     }
 }

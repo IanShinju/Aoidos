@@ -62,8 +62,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.Shutdown();
+        if (!AllowActualClose && Application.Current is App app)
+        {
+            e.Cancel = true;
+            app.RequestShutdown();
+        }
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -152,14 +155,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnMinimizeClick(object? sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
+    private void OnCloseAppClick(object? sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app)
+            app.RequestShutdown();
+        else
+            Close();
+    }
 
     private void OnMaximizeClick(object? sender, RoutedEventArgs e) =>
         ToggleMaximize();
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e) =>
-        Close();
+    private void OnHideToTrayClick(object? sender, RoutedEventArgs e) =>
+        Hide();
 
     private void ToggleMaximize()
     {

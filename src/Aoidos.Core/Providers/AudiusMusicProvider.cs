@@ -210,6 +210,16 @@ public sealed class AudiusMusicProvider : IMusicSourceProvider, IDisposable
         }
     }
 
+    public async Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default)
+    {
+        var pool = await GetMostPlayedAsync(ct);
+        return pool
+            .Where(t => t.Id != seedTrack.Id)
+            .OrderBy(_ => Random.Shared.Next())
+            .Take(15)
+            .ToList();
+    }
+
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default)
     {
         var track = _cachedTrending.FirstOrDefault(t => t.Id == trackId);

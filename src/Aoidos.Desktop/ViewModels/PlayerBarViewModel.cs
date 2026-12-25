@@ -55,10 +55,13 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     private Track? _currentTrack;
 
     [ObservableProperty]
-    private string _trackTitle = "Nenhuma faixa";
+    private bool _hasTrack;
 
     [ObservableProperty]
-    private string _trackArtist = "Escolha uma música para começar";
+    private string _trackTitle = "Aoidos";
+
+    [ObservableProperty]
+    private string _trackArtist = "Nenhuma faixa tocando";
 
     [ObservableProperty]
     private string? _coverImageUrl;
@@ -210,8 +213,17 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             CurrentTrack = track;
+            HasTrack = track is not null;
             if (track is null)
+            {
+                TrackTitle = "Aoidos";
+                TrackArtist = "Nenhuma faixa tocando";
+                PositionSeconds = 0;
+                DurationSeconds = 1;
+                ElapsedLabel = "00:00";
+                DurationLabel = "00:00";
                 return;
+            }
 
             TrackTitle = track.Title;
             TrackArtist = track.Artist;

@@ -146,14 +146,17 @@
               </StackPanel>
             </Button>
 
-            <Button Classes="window-caption" Click="OnMinimizeClick" ToolTip.Tip="Minimizar">
-              <PathIcon Data="{StaticResource IconMinimize}" Width="11" Height="11" />
+            <!-- Left: Close app completely -->
+            <Button Classes="window-caption window-close" Click="OnCloseAppClick" ToolTip.Tip="Fechar Aoidos completamente">
+              <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
             </Button>
+            <!-- Middle: Maximize / Restore -->
             <Button Classes="window-caption" Click="OnMaximizeClick" ToolTip.Tip="Maximizar / Restaurar">
               <PathIcon Data="{StaticResource IconMaximize}" Width="11" Height="11" />
             </Button>
-            <Button Classes="window-caption window-close" Click="OnCloseClick" ToolTip.Tip="Fechar">
-              <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
+            <!-- Right: Down arrow -> Hide to System Tray -->
+            <Button Classes="window-caption" Click="OnHideToTrayClick" ToolTip.Tip="Esconder na bandeja (continua tocando)">
+              <PathIcon Data="{StaticResource IconChevronDown}" Width="13" Height="13" />
             </Button>
           </StackPanel>
 
@@ -360,6 +363,18 @@
             </StackPanel>
             <ToggleSwitch Grid.Column="1"
                           IsChecked="{Binding LyricsPanel.PreferStaticAlbumArt, Mode=TwoWay}"
+                          OnContent=""
+                          OffContent=""
+                          VerticalAlignment="Center" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Rádio contínuo (Autoplay)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Abastece a fila automaticamente com músicas parecidas" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          IsChecked="{Binding AutoplayRadio, Mode=TwoWay}"
                           OnContent=""
                           OffContent=""
                           VerticalAlignment="Center" />

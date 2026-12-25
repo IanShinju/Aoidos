@@ -106,6 +106,9 @@ public sealed class MusicProviderRouter : IYtMusicClient, IDisposable
     public Task<SearchResult> SearchAsync(string query, CancellationToken ct = default) =>
         Active.SearchAsync(query, ct);
 
+    public Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default) =>
+        Active.GetUpNextRadioAsync(seedTrack, ct);
+
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default) =>
         Active.ToggleLikeAsync(trackId, ct);
 

@@ -37,6 +37,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _preferences = preferences;
         _prefsStore = prefsStore;
         _minimizeToTray = preferences.MinimizeToTray;
+        _autoplayRadio = preferences.AutoplayRadio;
 
         Equalizer = new EqualizerViewModel(engine, preferences, prefsStore);
         LyricsPanel = new LyricsPanelViewModel(engine, queue, lyricsProvider, preferences);
@@ -54,7 +55,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         HomeViewModel = new HomeViewModel(
             router,
-            PlayTrackWithContextAsync,
+            PlayTrackAsync,
             ToggleLikeAsync,
             OpenPlaylistAsync,
             pl => PlayPlaylistAsync(pl, false),
@@ -179,6 +180,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _minimizeToTray = true;
 
     [ObservableProperty]
+    private bool _autoplayRadio = true;
+
+    [ObservableProperty]
     private bool _isConnectModalOpen;
 
     [ObservableProperty]
@@ -204,6 +208,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     partial void OnMinimizeToTrayChanged(bool value)
     {
         _preferences.MinimizeToTray = value;
+        _prefsStore.Save(_preferences);
+    }
+
+    partial void OnAutoplayRadioChanged(bool value)
+    {
+        _preferences.AutoplayRadio = value;
+        _queue.AutoplayEnabled = value;
         _prefsStore.Save(_preferences);
     }
 
@@ -257,8 +268,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (seedTracks.Count == 0)
             seedTracks = HomeViewModel.MostPlayed.Select(t => t.Track).ToList();
 
+        // Keep startup cleanly idle (nothing playing), while silently pre-warming the top 2 tracks in local cache
         if (seedTracks.Count > 0)
-            await _queue.LoadInitialQueueAsync(seedTracks, startIndex: 0, autoPlay: autoStartQueue);
+            _engine.PreloadTracks(seedTracks.Take(2));
 
         _ = Task.Run(async () =>
         {
@@ -566,8 +578,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private Task PlayTrackAsync(Track track, IReadOnlyList<Track>? context, bool startRadio) =>
+        _queue.PlayTrackAsync(track, context, startRadio);
+
     private Task PlayTrackWithContextAsync(Track track, IReadOnlyList<Track> context) =>
-        _queue.PlayTrackAsync(track, context);
+        _queue.PlayTrackAsync(track, context, startRadio: false);
 
     private Task PlayTrackListAsync(IReadOnlyList<Track> tracks, bool shuffle)
     {

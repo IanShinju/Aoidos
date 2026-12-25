@@ -584,6 +584,17 @@ public sealed class MockYtMusicClient : IYtMusicClient
         return Task.FromResult(result);
     }
 
+    public Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default)
+    {
+        IReadOnlyList<Track> radio = _tracks
+            .Where(t => t.Id != seedTrack.Id)
+            .OrderByDescending(t => t.MoodTag == seedTrack.MoodTag)
+            .ThenBy(_ => Random.Shared.Next())
+            .Take(10)
+            .ToList();
+        return Task.FromResult(radio);
+    }
+
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default)
     {
         var track = _tracks.FirstOrDefault(t => t.Id == trackId);

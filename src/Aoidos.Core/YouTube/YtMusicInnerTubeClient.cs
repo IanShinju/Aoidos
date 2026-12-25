@@ -378,6 +378,116 @@ public sealed class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return new SearchResult(q, tracks.FirstOrDefault(), tracks, playlists);
     }
 
+    public async Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(seedTrack.Id))
+            return Array.Empty<Track>();
+
+        var json = await PostInnerTubeAsync("/youtubei/v1/next", new JsonObject
+        {
+            ["videoId"] = seedTrack.Id,
+            ["playlistId"] = $"RDAMVM{seedTrack.Id}",
+            ["enablePersistentPlaylistPanel"] = true,
+            ["isAudioOnly"] = true
+        }, ct);
+
+        if (json is null)
+            return Array.Empty<Track>();
+
+        var result = new List<Track>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { seedTrack.Id };
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            NormalizeTrackKey(seedTrack.Title, seedTrack.Artist)
+        };
+
+        foreach (var node in FindPanelRenderersWithoutCounterparts(json))
+        {
+            if (node is not JsonObject obj)
+                continue;
+
+            var videoId = obj["videoId"]?.GetValue<string>();
+            var title = ExtractText(obj["title"]);
+            if (string.IsNullOrWhiteSpace(videoId) || string.IsNullOrWhiteSpace(title))
+                continue;
+
+            if (!seenIds.Add(videoId))
+                continue;
+
+            var byline = ExtractText(obj["shortBylineText"]) ?? ExtractText(obj["longBylineText"]) ?? "YouTube Music";
+            var bylineParts = byline.Split("•", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var artist = bylineParts.Length > 0 ? bylineParts[0] : "YouTube Music";
+            var album = bylineParts.Skip(1).FirstOrDefault(p => !IsNoiseMetadata(p)) ?? "Rádio";
+
+            // Skip alternate visualizer/video duplicates of the same song
+            var dedupeKey = NormalizeTrackKey(title, artist);
+            if (!seenKeys.Add(dedupeKey))
+                continue;
+
+            var dur = ParseDuration(ExtractText(obj["lengthText"]));
+            var thumb = ExtractThumbnailUrl(obj["thumbnail"]);
+            var hash = Math.Abs(videoId.GetHashCode());
+
+            result.Add(new Track
+            {
+                Id = videoId,
+                Title = title,
+                Artist = artist,
+                Album = album,
+                Duration = dur,
+                PlayCount = 0,
+                IsLiked = false,
+                MoodTag = "Radio",
+                ArtworkUrl = thumb,
+                AccentHex = PaletteAccents[hash % PaletteAccents.Length],
+                CoverStartHex = PaletteStarts[hash % PaletteStarts.Length],
+                CoverEndHex = PaletteEnds[hash % PaletteEnds.Length],
+                Monogram = MakeMonogram(title),
+                QualityLabel = "YT Music"
+            });
+
+            if (result.Count >= 22)
+                break;
+        }
+
+        return result;
+    }
+
+    private static IEnumerable<JsonNode?> FindPanelRenderersWithoutCounterparts(JsonNode? node)
+    {
+        if (node is JsonObject obj)
+        {
+            foreach (var kv in obj)
+            {
+                // Skip counterpart music-video/visualizer duplicates inside playlistPanelVideoWrapperRenderer
+                if (kv.Key == "counterpart")
+                    continue;
+
+                if (kv.Key == "playlistPanelVideoRenderer")
+                    yield return kv.Value;
+
+                foreach (var child in FindPanelRenderersWithoutCounterparts(kv.Value))
+                    yield return child;
+            }
+        }
+        else if (node is JsonArray arr)
+        {
+            foreach (var item in arr)
+            {
+                foreach (var child in FindPanelRenderersWithoutCounterparts(item))
+                    yield return child;
+            }
+        }
+    }
+
+    private static string NormalizeTrackKey(string title, string artist)
+    {
+        var cleanTitle = System.Text.RegularExpressions.Regex
+            .Replace(title, @"\s*[\(\[](?:visualizer|official.*|audio|lyric.*|music video)[\)\]]", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            .Trim();
+        return $"{cleanTitle}|{artist}".ToLowerInvariant();
+    }
+
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default)
     {
         // Phase 2.5 wires /youtubei/v1/like/like; update local UI state cleanly for now.

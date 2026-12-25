@@ -8,7 +8,94 @@
   <Border Background="{DynamicResource BrushLyricsBg}"
           BorderBrush="{DynamicResource BrushBorderSubtle}"
           BorderThickness="1,0,0,0">
-    <DockPanel LastChildFill="True">
+    <Grid>
+
+      <!-- IDLE EMPTY STATE: Serene M1 Logo Pattern when nothing is playing -->
+      <Grid IsVisible="{Binding !HasTrack}" Margin="24">
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="20">
+
+          <!-- Architectural M1 Brand Pattern Tile -->
+          <Border Width="184"
+                  Height="184"
+                  CornerRadius="6"
+                  Background="{DynamicResource BrushCardBg}"
+                  BorderBrush="{DynamicResource BrushBorderSubtle}"
+                  BorderThickness="1"
+                  ClipToBounds="True"
+                  HorizontalAlignment="Center">
+            <Grid>
+              <!-- Layered subtle M1 geometric pattern backdrop -->
+              <Ellipse Width="220"
+                       Height="220"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Bottom"
+                       Margin="0,0,-80,-80"
+                       Stroke="#14D4A574"
+                       StrokeThickness="1"
+                       IsHitTestVisible="False" />
+              <Ellipse Width="156"
+                       Height="156"
+                       HorizontalAlignment="Left"
+                       VerticalAlignment="Top"
+                       Margin="-58,-58,0,0"
+                       Stroke="#147FA89B"
+                       StrokeThickness="1"
+                       IsHitTestVisible="False" />
+              <Ellipse Width="110"
+                       Height="110"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Stroke="#10E4E7EC"
+                       StrokeThickness="1"
+                       IsHitTestVisible="False" />
+
+              <!-- Subtle tiled M1 watermark corner accents -->
+              <PathIcon Data="{StaticResource IconBrandAoidos}"
+                        Width="26"
+                        Height="26"
+                        Foreground="{DynamicResource BrushAccent}"
+                        Opacity="0.10"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Margin="16,16,0,0" />
+              <PathIcon Data="{StaticResource IconBrandAoidos}"
+                        Width="26"
+                        Height="26"
+                        Foreground="{DynamicResource BrushSecondaryAccent}"
+                        Opacity="0.10"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,16,16" />
+
+              <!-- Center Hero M1 Emblem -->
+              <PathIcon Data="{StaticResource IconBrandAoidos}"
+                        Width="54"
+                        Height="54"
+                        Foreground="{DynamicResource BrushAccent}"
+                        Opacity="0.68"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <TextBlock Text="Nada tocando agora"
+                       FontSize="14.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="Escolha uma faixa ou playlist para começar"
+                       FontSize="12"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center" />
+          </StackPanel>
+
+        </StackPanel>
+      </Grid>
+
+      <!-- ACTIVE TRACK VIEW: Large HD Artwork + Synced Lyrics / Queue -->
+      <DockPanel LastChildFill="True" IsVisible="{Binding HasTrack}">
 
       <!-- Top Showcase: Prominent Album/Single Artwork + Static Cover Toggle + Borderless Tabs -->
       <StackPanel DockPanel.Dock="Top" Margin="20,18,20,0" Spacing="14">
@@ -213,5 +300,6 @@
       </Grid>
 
     </DockPanel>
+    </Grid>
   </Border>
 </UserControl>

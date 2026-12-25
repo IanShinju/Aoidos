@@ -280,6 +280,18 @@ public sealed class LocalMusicProvider : IMusicSourceProvider
         return Task.FromResult(new SearchResult(q, matching.FirstOrDefault(), matching, pls));
     }
 
+    public Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default)
+    {
+        EnsureScanned();
+        IReadOnlyList<Track> next = _tracks
+            .Where(t => t.Id != seedTrack.Id)
+            .OrderByDescending(t => t.Artist.Equals(seedTrack.Artist, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(_ => Random.Shared.Next())
+            .Take(15)
+            .ToList();
+        return Task.FromResult(next);
+    }
+
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default)
     {
         var track = _tracks.FirstOrDefault(t => t.Id == trackId);

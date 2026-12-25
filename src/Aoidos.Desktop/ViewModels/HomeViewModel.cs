@@ -9,7 +9,7 @@ namespace Aoidos.Desktop.ViewModels;
 public sealed partial class HomeViewModel : ViewModelBase
 {
     private readonly IYtMusicClient _client;
-    private readonly Func<Track, IReadOnlyList<Track>, Task> _playTrack;
+    private readonly Func<Track, IReadOnlyList<Track>?, bool, Task> _playTrack;
     private readonly Func<Track, Task> _toggleLike;
     private readonly Func<Playlist, Task> _openPlaylist;
     private readonly Func<Playlist, Task> _playPlaylist;
@@ -18,7 +18,7 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     public HomeViewModel(
         IYtMusicClient client,
-        Func<Track, IReadOnlyList<Track>, Task> playTrack,
+        Func<Track, IReadOnlyList<Track>?, bool, Task> playTrack,
         Func<Track, Task> toggleLike,
         Func<Playlist, Task> openPlaylist,
         Func<Playlist, Task> playPlaylist,
@@ -63,11 +63,11 @@ public sealed partial class HomeViewModel : ViewModelBase
                     QuickPicksSubtitle = section.Subtitle ?? "Suas escolhas rápidas";
                     for (int i = 0; i < section.Tracks.Count; i++)
                     {
-                        var context = section.Tracks;
+                        // Clicking any song in "Ouvir novamente" starts a live personalized Radio queue (just like YTM!)
                         QuickPicks.Add(new TrackRowViewModel(
                             section.Tracks[i],
                             i + 1,
-                            t => _playTrack(t, context),
+                            t => _playTrack(t, null, true),
                             _toggleLike,
                             currentId,
                             isPlaying));
@@ -86,7 +86,7 @@ public sealed partial class HomeViewModel : ViewModelBase
                         MostPlayed.Add(new TrackRowViewModel(
                             section.Tracks[i],
                             i + 1,
-                            t => _playTrack(t, context),
+                            t => _playTrack(t, context, false),
                             _toggleLike,
                             currentId,
                             isPlaying));
