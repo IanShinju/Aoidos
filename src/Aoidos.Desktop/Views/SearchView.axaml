@@ -1,0 +1,181 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Aoidos.Desktop.ViewModels"
+             xmlns:controls="using:Aoidos.Desktop.Controls"
+             x:Class="Aoidos.Desktop.Views.SearchView"
+             x:DataType="vm:SearchViewModel">
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="24" Margin="28,24,28,44">
+
+      <!-- Results Header -->
+      <StackPanel Spacing="6" IsVisible="{Binding HasQuery}">
+        <TextBlock Text="RESULTADOS DA BUSCA"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushAccent}"
+                   LetterSpacing="1.2" />
+        <TextBlock Text="{Binding Query}"
+                   FontSize="24"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextPrimary}" />
+      </StackPanel>
+
+      <!-- Empty Results State -->
+      <Border Background="#13161E"
+              BorderBrush="{DynamicResource BrushBorderSubtle}"
+              BorderThickness="1"
+              CornerRadius="14"
+              Padding="24"
+              IsVisible="{Binding ShowEmptyState}">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Nenhum resultado encontrado"
+                     FontSize="16"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource BrushTextPrimary}" />
+          <TextBlock Text="Tente outro artista, faixa ou experimente uma das sugestões abaixo:"
+                     FontSize="13"
+                     Foreground="{DynamicResource BrushTextSecondary}" />
+          <ItemsControl ItemsSource="{Binding QuickSuggestions}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Button Classes="ghost-pill"
+                        Height="28"
+                        FontSize="12"
+                        Content="{Binding}"
+                        Command="{Binding $parent[UserControl].((vm:SearchViewModel)DataContext).UseSuggestionCommand}"
+                        CommandParameter="{Binding}"
+                        Margin="0,0,8,6" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Best Result Hero Card -->
+      <StackPanel Spacing="12" IsVisible="{Binding TopTrack, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Text="Melhor resultado"
+                   FontSize="17"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextPrimary}" />
+
+        <Border Background="#10FFFFFF"
+                CornerRadius="4"
+                Padding="16"
+                DataContext="{Binding TopTrack}"
+                x:DataType="vm:TrackRowViewModel">
+          <Grid ColumnDefinitions="102,*,Auto">
+            <controls:CoverArtControl Grid.Column="0"
+                                      Width="84"
+                                      Height="84"
+                                      HorizontalAlignment="Left"
+                                      ImageUrl="{Binding ArtworkUrl}"
+                                      StartHex="{Binding StartHex}"
+                                      EndHex="{Binding EndHex}"
+                                      Monogram="{Binding Monogram}"
+                                      MonogramFontSize="24"
+                                      ArtCornerRadius="4" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+              <TextBlock Text="FAIXA"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource BrushAccent}"
+                         LetterSpacing="1" />
+              <TextBlock Text="{Binding Title}"
+                         FontSize="20"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="{Binding ArtistAlbum}"
+                         FontSize="13"
+                         Foreground="{DynamicResource BrushTextSecondary}" />
+            </StackPanel>
+            <Button Grid.Column="2"
+                    Classes="gold-pill"
+                    Command="{Binding PlayCommand}"
+                    VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconPlay}" Width="13" Height="13" />
+                <TextBlock Text="Tocar" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Border>
+      </StackPanel>
+
+      <!-- Matching Tracks (frameless) -->
+      <StackPanel Spacing="10" IsVisible="{Binding HasResults}">
+        <TextBlock Text="Músicas"
+                   FontSize="17"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextPrimary}" />
+
+        <ItemsControl ItemsSource="{Binding Tracks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TrackRowViewModel">
+                <Button Classes="track-row" Command="{Binding PlayCommand}">
+                  <Grid ColumnDefinitions="48,*,42,50">
+                    <controls:CoverArtControl Grid.Column="0" Width="36" Height="36" HorizontalAlignment="Left" ImageUrl="{Binding ArtworkUrl}" StartHex="{Binding StartHex}" EndHex="{Binding EndHex}" Monogram="{Binding Monogram}" MonogramFontSize="11" ArtCornerRadius="3" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" TextTrimming="CharacterEllipsis" IsVisible="{Binding !IsCurrentTrack}" />
+                      <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushAccent}" TextTrimming="CharacterEllipsis" IsVisible="{Binding IsCurrentTrack}" />
+                      <TextBlock Text="{Binding ArtistAlbum}" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Classes="icon-btn" Width="30" Height="30" Command="{Binding ToggleLikeCommand}">
+                      <Panel>
+                        <PathIcon Data="{StaticResource IconSparkOutline}" Width="14" Height="14" Foreground="{DynamicResource BrushTextMuted}" IsVisible="{Binding !IsLiked}" />
+                        <PathIcon Data="{StaticResource IconSparkFilled}" Width="14" Height="14" Foreground="{DynamicResource BrushLikeActive}" IsVisible="{Binding IsLiked}" />
+                      </Panel>
+                    </Button>
+                    <TextBlock Grid.Column="3" Text="{Binding DurationFormatted}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+      </StackPanel>
+
+      <!-- Matching Playlists -->
+      <StackPanel Spacing="12" IsVisible="{Binding Playlists.Count}">
+        <TextBlock Text="Playlists"
+                   FontSize="17"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextPrimary}" />
+        <ItemsControl ItemsSource="{Binding Playlists}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:PlaylistCardViewModel">
+              <Button Classes="playlist-card" Command="{Binding OpenCommand}" Margin="0,0,14,14">
+                <StackPanel Spacing="10">
+                  <controls:CoverArtControl Width="156"
+                                            Height="156"
+                                            ImageUrl="{Binding ArtworkUrl}"
+                                            StartHex="{Binding StartHex}"
+                                            EndHex="{Binding EndHex}"
+                                            Monogram="{Binding Monogram}"
+                                            IsLikedCollection="{Binding IsLikedCollection}"
+                                            MonogramFontSize="28"
+                                            ArtCornerRadius="4" />
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,552 @@
+using System.Collections.Concurrent;
+using Aoidos.Core.Interfaces;
+using Aoidos.Core.Models;
+using NAudio.Wave;
+
+namespace Aoidos.Audio.Engines;
+
+/// <summary>
+/// Thread-safe native Windows audio engine with persistent local disk caching and automatic background preloading.
+/// Cached tracks start in 0ms with zero network or yt-dlp overhead.
+/// Verifies real PCM sample readability before playing (guards against broken/DASH containers).
+/// </summary>
+public sealed class YouTubeAudioEngine : IAudioEngine
+{
+    private readonly YtDlpStreamResolver _resolver = new();
+    private readonly MockAudioEngine _mockFallback = new();
+    private readonly ConcurrentQueue<string> _preloadQueue = new();
+    private readonly SemaphoreSlim _preloadSignal = new(0);
+    private readonly CancellationTokenSource _preloadCts = new();
+    private readonly object _sync = new();
+
+    private CancellationTokenSource? _loadCts;
+    private MediaFoundationReader? _reader;
+    private WaveOutEvent? _waveOut;
+    private System.Timers.Timer? _positionTimer;
+    private bool _usingMock;
+    private bool _manualStop;
+    private bool _isPlaying;
+    private bool _isLoading;
+    private bool _isMuted;
+    private double _volume = 0.78;
+    private bool _disposed;
+
+    public YouTubeAudioEngine()
+    {
+        _mockFallback.TrackChanged += t => { if (_usingMock) TrackChanged?.Invoke(t); };
+        _mockFallback.PlaybackStateChanged += p => { if (_usingMock) { _isPlaying = p; PlaybackStateChanged?.Invoke(p); } };
+        _mockFallback.PositionChanged += pos => { if (_usingMock) PositionChanged?.Invoke(pos); };
+        _mockFallback.TrackEnded += () => { if (_usingMock) TrackEnded?.Invoke(); };
+
+        // Start low-priority sequential background preloader
+        _ = Task.Run(PreloadWorkerLoopAsync);
+    }
+
+    public Track? CurrentTrack { get; private set; }
+    public bool IsPlaying => _usingMock ? _mockFallback.IsPlaying : _isPlaying;
+    public double Volume => _volume;
+    public bool IsMuted => _isMuted;
+
+    public TimeSpan Duration
+    {
+        get
+        {
+            if (_usingMock)
+                return _mockFallback.Duration;
+
+            lock (_sync)
+            {
+                if (_reader is not null && _reader.TotalTime > TimeSpan.Zero)
+                    return _reader.TotalTime;
+                return CurrentTrack?.Duration ?? TimeSpan.Zero;
+            }
+        }
+    }
+
+    public TimeSpan Position
+    {
+        get
+        {
+            if (_usingMock)
+                return _mockFallback.Position;
+
+            lock (_sync)
+            {
+                if (_reader is null)
+                    return TimeSpan.Zero;
+
+                try
+                {
+                    var pos = _reader.CurrentTime;
+                    return pos < TimeSpan.Zero ? TimeSpan.Zero : pos;
+                }
+                catch
+                {
+                    return TimeSpan.Zero;
+                }
+            }
+        }
+    }
+
+    public event Action<Track?>? TrackChanged;
+    public event Action<bool>? PlaybackStateChanged;
+    public event Action<TimeSpan>? PositionChanged;
+    public event Action? TrackEnded;
+    public event Action<string?>? StatusChanged;
+
+    public void PreloadTracks(IEnumerable<Track> tracks)
+    {
+        if (_disposed)
+            return;
+
+        foreach (var track in tracks)
+        {
+            if (IsOfflineMockTrack(track))
+                continue;
+
+            if (_resolver.TryGetCachedFile(track.Id) is not null)
+                continue;
+
+            _preloadQueue.Enqueue(track.Id);
+            _preloadSignal.Release();
+        }
+    }
+
+    public async Task LoadAsync(Track track, CancellationToken ct = default)
+    {
+        CancelAndStopCurrent();
+        CurrentTrack = track;
+
+        if (IsOfflineMockTrack(track))
+        {
+            _usingMock = true;
+            await _mockFallback.LoadAsync(track, ct);
+            return;
+        }
+
+        _usingMock = false;
+        StatusChanged?.Invoke(_resolver.TryGetCachedFile(track.Id) is not null ? "Local · Pronto" : null);
+        TrackChanged?.Invoke(track);
+        PlaybackStateChanged?.Invoke(false);
+        PositionChanged?.Invoke(TimeSpan.Zero);
+    }
+
+    public async Task LoadAndPlayAsync(Track track, CancellationToken ct = default)
+    {
+        CancelAndStopCurrent();
+        CurrentTrack = track;
+
+        if (IsOfflineMockTrack(track))
+        {
+            _usingMock = true;
+            await _mockFallback.LoadAndPlayAsync(track, ct);
+            return;
+        }
+
+        _usingMock = false;
+        TrackChanged?.Invoke(track);
+        PositionChanged?.Invoke(TimeSpan.Zero);
+
+        var cts = new CancellationTokenSource();
+        lock (_sync)
+        {
+            _loadCts = cts;
+            _isLoading = true;
+        }
+
+        var isCached = _resolver.TryGetCachedFile(track.Id) is not null;
+        if (!isCached)
+            StatusChanged?.Invoke("Carregando áudio...");
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, cts.Token);
+        await Task.Run(() => LoadAndPlayOnWorkerAsync(track, linked.Token), linked.Token).ConfigureAwait(false);
+    }
+
+    public async Task PlayAsync(CancellationToken ct = default)
+    {
+        if (_usingMock)
+        {
+            await _mockFallback.PlayAsync(ct);
+            return;
+        }
+
+        bool needsStream = false;
+        lock (_sync)
+        {
+            if (_isLoading)
+                return;
+
+            if (_waveOut is not null && _reader is not null)
+            {
+                if (_waveOut.PlaybackState != PlaybackState.Playing)
+                {
+                    _waveOut.Play();
+                    _isPlaying = true;
+                    StartTimerLocked();
+                }
+            }
+            else if (CurrentTrack is not null)
+            {
+                needsStream = true;
+            }
+        }
+
+        if (needsStream && CurrentTrack is not null)
+        {
+            await LoadAndPlayAsync(CurrentTrack, ct);
+            return;
+        }
+
+        PlaybackStateChanged?.Invoke(true);
+    }
+
+    public async Task PauseAsync(CancellationToken ct = default)
+    {
+        if (_usingMock)
+        {
+            await _mockFallback.PauseAsync(ct);
+            return;
+        }
+
+        TimeSpan currentPos;
+        lock (_sync)
+        {
+            if (_waveOut is not null && _waveOut.PlaybackState == PlaybackState.Playing)
+                _waveOut.Pause();
+
+            _isPlaying = false;
+            StopTimerLocked();
+            currentPos = _reader?.CurrentTime ?? TimeSpan.Zero;
+        }
+
+        PositionChanged?.Invoke(currentPos);
+        PlaybackStateChanged?.Invoke(false);
+    }
+
+    public Task TogglePlayPauseAsync(CancellationToken ct = default)
+    {
+        lock (_sync)
+        {
+            if (_isLoading)
+                return Task.CompletedTask;
+        }
+
+        return IsPlaying ? PauseAsync(ct) : PlayAsync(ct);
+    }
+
+    public async Task SeekAsync(TimeSpan position, CancellationToken ct = default)
+    {
+        if (_usingMock)
+        {
+            await _mockFallback.SeekAsync(position, ct);
+            return;
+        }
+
+        TimeSpan clamped = position;
+        lock (_sync)
+        {
+            if (_reader is null)
+                return;
+
+            var max = _reader.TotalTime > TimeSpan.Zero ? _reader.TotalTime : (CurrentTrack?.Duration ?? TimeSpan.Zero);
+            clamped = position < TimeSpan.Zero ? TimeSpan.Zero : (max > TimeSpan.Zero && position > max ? max : position);
+
+            try
+            {
+                _reader.CurrentTime = clamped;
+            }
+            catch { }
+        }
+
+        PositionChanged?.Invoke(clamped);
+    }
+
+    public void SetVolume(double volume)
+    {
+        _volume = Math.Clamp(volume, 0.0, 1.0);
+        if (_volume > 0 && _isMuted)
+            _isMuted = false;
+
+        _mockFallback.SetVolume(_volume);
+        ApplyVolumeLocked();
+    }
+
+    public void SetMuted(bool muted)
+    {
+        _isMuted = muted;
+        _mockFallback.SetMuted(muted);
+        ApplyVolumeLocked();
+    }
+
+    private async Task LoadAndPlayOnWorkerAsync(Track track, CancellationToken ct)
+    {
+        try
+        {
+            var localFile = await _resolver.GetOrDownloadAsync(
+                track.Id,
+                msg => StatusChanged?.Invoke(msg),
+                ct).ConfigureAwait(false);
+
+            if (ct.IsCancellationRequested)
+                return;
+
+            // Open and verify real PCM readability (rejects corrupt / raw DASH files immediately)
+            var reader = OpenAndVerifyReader(localFile);
+            if (reader is null)
+            {
+                _resolver.InvalidateCache(track.Id);
+                localFile = await _resolver.GetOrDownloadAsync(
+                    track.Id,
+                    msg => StatusChanged?.Invoke(msg),
+                    ct).ConfigureAwait(false);
+
+                reader = OpenAndVerifyReader(localFile)
+                         ?? throw new InvalidDataException("Formato de áudio não suportado pelo Windows Media Foundation.");
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                reader.Dispose();
+                return;
+            }
+
+            var waveOut = new WaveOutEvent { DesiredLatency = 140 };
+            waveOut.Init(reader);
+            waveOut.Volume = _isMuted ? 0f : (float)_volume;
+            waveOut.PlaybackStopped += OnWaveOutPlaybackStopped;
+
+            lock (_sync)
+            {
+                if (_disposed || ct.IsCancellationRequested)
+                {
+                    waveOut.PlaybackStopped -= OnWaveOutPlaybackStopped;
+                    waveOut.Dispose();
+                    reader.Dispose();
+                    _isLoading = false;
+                    return;
+                }
+
+                _manualStop = false;
+                _reader = reader;
+                _waveOut = waveOut;
+                _isLoading = false;
+                _isPlaying = true;
+                waveOut.Play();
+                StartTimerLocked();
+            }
+
+            StatusChanged?.Invoke(null);
+            TrackChanged?.Invoke(track);
+            PlaybackStateChanged?.Invoke(true);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (_sync) { _isLoading = false; }
+        }
+        catch (Exception ex)
+        {
+            ClearLoadingWithStatus($"Áudio: {ex.Message}");
+            PlaybackStateChanged?.Invoke(false);
+        }
+    }
+
+    private static MediaFoundationReader? OpenAndVerifyReader(string filePath)
+    {
+        MediaFoundationReader? reader = null;
+        try
+        {
+            reader = new MediaFoundationReader(filePath);
+            var probe = new byte[4096];
+            var read = reader.Read(probe, 0, probe.Length);
+            if (read <= 0)
+            {
+                reader.Dispose();
+                return null;
+            }
+
+            reader.Position = 0;
+            return reader;
+        }
+        catch
+        {
+            reader?.Dispose();
+            return null;
+        }
+    }
+
+    private async Task PreloadWorkerLoopAsync()
+    {
+        var ct = _preloadCts.Token;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await _preloadSignal.WaitAsync(ct).ConfigureAwait(false);
+
+                // Don't compete with an active foreground track load
+                while (_isLoading && !ct.IsCancellationRequested)
+                    await Task.Delay(350, ct).ConfigureAwait(false);
+
+                if (!_preloadQueue.TryDequeue(out var videoId))
+                    continue;
+
+                if (_resolver.TryGetCachedFile(videoId) is not null)
+                    continue;
+
+                var file = await _resolver.GetOrDownloadAsync(videoId, onStatus: null, ct).ConfigureAwait(false);
+
+                // Validate cached file silently so only playable tracks stay in cache
+                using var check = OpenAndVerifyReader(file);
+                if (check is null)
+                    _resolver.InvalidateCache(videoId);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                // Preloading is best-effort; never interrupt playback
+                await Task.Delay(1000, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private void ClearLoadingWithStatus(string? message)
+    {
+        lock (_sync)
+        {
+            _isLoading = false;
+            _isPlaying = false;
+            StopTimerLocked();
+        }
+        StatusChanged?.Invoke(message);
+    }
+
+    private void OnWaveOutPlaybackStopped(object? sender, StoppedEventArgs e)
+    {
+        bool shouldTriggerEnded;
+        lock (_sync)
+        {
+            if (_manualStop || _disposed)
+                return;
+
+            _isPlaying = false;
+            StopTimerLocked();
+
+            shouldTriggerEnded = e.Exception is null &&
+                                 _reader is not null &&
+                                 _reader.TotalTime > TimeSpan.Zero &&
+                                 (_reader.TotalTime - _reader.CurrentTime).TotalSeconds <= 2.5;
+        }
+
+        if (e.Exception is not null)
+            StatusChanged?.Invoke($"Interrompido: {e.Exception.Message}");
+
+        PlaybackStateChanged?.Invoke(false);
+
+        if (shouldTriggerEnded)
+            TrackEnded?.Invoke();
+    }
+
+    private void CancelAndStopCurrent()
+    {
+        CancellationTokenSource? ctsToCancel;
+        WaveOutEvent? oldOut;
+        MediaFoundationReader? oldReader;
+
+        lock (_sync)
+        {
+            ctsToCancel = _loadCts;
+            _loadCts = null;
+
+            _manualStop = true;
+            _isLoading = false;
+            _isPlaying = false;
+            StopTimerLocked();
+
+            oldOut = _waveOut;
+            _waveOut = null;
+
+            oldReader = _reader;
+            _reader = null;
+        }
+
+        try { ctsToCancel?.Cancel(); } catch { }
+        ctsToCancel?.Dispose();
+
+        if (oldOut is not null)
+        {
+            oldOut.PlaybackStopped -= OnWaveOutPlaybackStopped;
+            try { oldOut.Stop(); } catch { }
+            oldOut.Dispose();
+        }
+
+        oldReader?.Dispose();
+    }
+
+    private void ApplyVolumeLocked()
+    {
+        lock (_sync)
+        {
+            if (_waveOut is not null)
+                _waveOut.Volume = _isMuted ? 0f : (float)_volume;
+        }
+    }
+
+    private void StartTimerLocked()
+    {
+        if (_positionTimer is null)
+        {
+            _positionTimer = new System.Timers.Timer(120) { AutoReset = true };
+            _positionTimer.Elapsed += OnPositionTick;
+        }
+        _positionTimer.Start();
+    }
+
+    private void StopTimerLocked()
+    {
+        _positionTimer?.Stop();
+    }
+
+    private void OnPositionTick(object? sender, System.Timers.ElapsedEventArgs e)
+    {
+        if (_disposed || _usingMock)
+            return;
+
+        TimeSpan pos;
+        lock (_sync)
+        {
+            if (!_isPlaying || _reader is null)
+                return;
+
+            try
+            {
+                pos = _reader.CurrentTime;
+            }
+            catch
+            {
+                return;
+            }
+        }
+
+        PositionChanged?.Invoke(pos);
+    }
+
+    private static bool IsOfflineMockTrack(Track track) =>
+        track.Id.StartsWith("trk-", StringComparison.OrdinalIgnoreCase);
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        try { _preloadCts.Cancel(); } catch { }
+        _preloadCts.Dispose();
+        _preloadSignal.Dispose();
+        CancelAndStopCurrent();
+        _positionTimer?.Dispose();
+        _mockFallback.Dispose();
+    }
+}

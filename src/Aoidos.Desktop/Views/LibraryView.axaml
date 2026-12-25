@@ -1,0 +1,153 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Aoidos.Desktop.ViewModels"
+             xmlns:controls="using:Aoidos.Desktop.Controls"
+             x:Class="Aoidos.Desktop.Views.LibraryView"
+             x:DataType="vm:LibraryViewModel">
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="22" Margin="28,24,28,44">
+
+      <StackPanel Spacing="14">
+        <TextBlock Text="Biblioteca"
+                   FontSize="26"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextPrimary}" />
+
+        <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1">
+          <StackPanel Orientation="Horizontal" Spacing="24">
+            <Button Classes="underline-tab"
+                    Classes.active="{Binding IsPlaylistsTab}"
+                    Content="Playlists"
+                    Command="{Binding SelectPlaylistsTabCommand}" />
+            <Button Classes="underline-tab"
+                    Classes.active="{Binding IsLikedTab}"
+                    Content="Curtidas"
+                    Command="{Binding SelectLikedTabCommand}" />
+            <Button Classes="underline-tab"
+                    Classes.active="{Binding IsHistoryTab}"
+                    Content="Histórico"
+                    Command="{Binding SelectHistoryTabCommand}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- Tab 1: Playlists Grid (frameless) -->
+      <ItemsControl ItemsSource="{Binding Playlists}" IsVisible="{Binding IsPlaylistsTab}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PlaylistCardViewModel">
+            <Button Classes="playlist-card" Command="{Binding OpenCommand}" Margin="0,0,18,22">
+              <StackPanel Spacing="9">
+                <Grid Classes="cover-wrapper" Width="156" Height="156">
+                  <controls:CoverArtControl Width="156"
+                                            Height="156"
+                                            ImageUrl="{Binding ArtworkUrl}"
+                                            StartHex="{Binding StartHex}"
+                                            EndHex="{Binding EndHex}"
+                                            Monogram="{Binding Monogram}"
+                                            IsLikedCollection="{Binding IsLikedCollection}"
+                                            MonogramFontSize="30"
+                                            ArtCornerRadius="4" />
+                  <Border Classes="play-fab"
+                          Width="36"
+                          Height="36"
+                          CornerRadius="4"
+                          Background="{DynamicResource BrushAccent}"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Bottom"
+                          Margin="0,0,8,8">
+                    <Button Width="36"
+                            Height="36"
+                            CornerRadius="4"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            Command="{Binding PlayCommand}"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center">
+                      <PathIcon Data="{StaticResource IconPlay}"
+                                Width="15"
+                                Height="15"
+                                Margin="2,0,0,0"
+                                Foreground="{DynamicResource BrushOnAccent}" />
+                    </Button>
+                  </Border>
+                </Grid>
+
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Title}"
+                             FontSize="13.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource BrushTextPrimary}"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding TrackCountLabel}"
+                             FontSize="12"
+                             Foreground="{DynamicResource BrushTextMuted}" />
+                </StackPanel>
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- Tab 2: Liked Tracks (frameless) -->
+      <ItemsControl ItemsSource="{Binding LikedTracks}" IsVisible="{Binding IsLikedTab}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <Button Classes="track-row" Command="{Binding PlayCommand}">
+                <Grid ColumnDefinitions="34,48,*,*,42,50">
+                  <TextBlock Grid.Column="0" Text="{Binding RankLabel}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  <controls:CoverArtControl Grid.Column="1" Width="36" Height="36" HorizontalAlignment="Left" ImageUrl="{Binding ArtworkUrl}" StartHex="{Binding StartHex}" EndHex="{Binding EndHex}" Monogram="{Binding Monogram}" MonogramFontSize="11" ArtCornerRadius="3" />
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" TextTrimming="CharacterEllipsis" IsVisible="{Binding !IsCurrentTrack}" />
+                    <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushAccent}" TextTrimming="CharacterEllipsis" IsVisible="{Binding IsCurrentTrack}" />
+                    <TextBlock Text="{Binding Artist}" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="3" Text="{Binding Album}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <Button Grid.Column="4" Classes="icon-btn" Width="30" Height="30" Command="{Binding ToggleLikeCommand}">
+                    <PathIcon Data="{StaticResource IconSparkFilled}" Width="14" Height="14" Foreground="{DynamicResource BrushLikeActive}" />
+                  </Button>
+                  <TextBlock Grid.Column="5" Text="{Binding DurationFormatted}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+      <!-- Tab 3: History (frameless) -->
+      <ItemsControl ItemsSource="{Binding HistoryTracks}" IsVisible="{Binding IsHistoryTab}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <Button Classes="track-row" Command="{Binding PlayCommand}">
+                <Grid ColumnDefinitions="34,48,*,*,42,50">
+                  <TextBlock Grid.Column="0" Text="{Binding RankLabel}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  <controls:CoverArtControl Grid.Column="1" Width="36" Height="36" HorizontalAlignment="Left" ImageUrl="{Binding ArtworkUrl}" StartHex="{Binding StartHex}" EndHex="{Binding EndHex}" Monogram="{Binding Monogram}" MonogramFontSize="11" ArtCornerRadius="3" />
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" TextTrimming="CharacterEllipsis" IsVisible="{Binding !IsCurrentTrack}" />
+                    <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushAccent}" TextTrimming="CharacterEllipsis" IsVisible="{Binding IsCurrentTrack}" />
+                    <TextBlock Text="{Binding Artist}" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="3" Text="{Binding Album}" FontSize="12" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <Button Grid.Column="4" Classes="icon-btn" Width="30" Height="30" Command="{Binding ToggleLikeCommand}">
+                    <Panel>
+                      <PathIcon Data="{StaticResource IconSparkOutline}" Width="14" Height="14" Foreground="{DynamicResource BrushTextMuted}" IsVisible="{Binding !IsLiked}" />
+                      <PathIcon Data="{StaticResource IconSparkFilled}" Width="14" Height="14" Foreground="{DynamicResource BrushLikeActive}" IsVisible="{Binding IsLiked}" />
+                    </Panel>
+                  </Button>
+                  <TextBlock Grid.Column="5" Text="{Binding DurationFormatted}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

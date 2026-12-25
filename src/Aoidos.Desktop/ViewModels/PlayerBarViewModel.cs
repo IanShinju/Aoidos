@@ -1,0 +1,271 @@
+using Aoidos.Audio.Queue;
+using Aoidos.Core.Interfaces;
+using Aoidos.Core.Models;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace Aoidos.Desktop.ViewModels;
+
+public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
+{
+    private readonly IAudioEngine _engine;
+    private readonly PlaybackQueueManager _queue;
+    private readonly Func<Track, Task> _onToggleLike;
+    private readonly Action _onToggleLyrics;
+    private readonly Action _onToggleQueue;
+    private readonly DispatcherTimer _ramTimer;
+    private bool _isSeeking;
+
+    public PlayerBarViewModel(
+        IAudioEngine engine,
+        PlaybackQueueManager queue,
+        Func<Track, Task> onToggleLike,
+        Action onToggleLyrics,
+        Action onToggleQueue)
+    {
+        _engine = engine;
+        _queue = queue;
+        _onToggleLike = onToggleLike;
+        _onToggleLyrics = onToggleLyrics;
+        _onToggleQueue = onToggleQueue;
+
+        _volume = engine.Volume * 100.0;
+        _isMuted = engine.IsMuted;
+
+        _engine.TrackChanged += OnEngineTrackChanged;
+        _engine.PlaybackStateChanged += OnEnginePlaybackStateChanged;
+        _engine.PositionChanged += OnEnginePositionChanged;
+        _engine.StatusChanged += OnEngineStatusChanged;
+        _queue.QueueChanged += OnQueueChanged;
+
+        UpdateRamLabel();
+        _ramTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _ramTimer.Tick += (_, _) => UpdateRamLabel();
+        _ramTimer.Start();
+    }
+
+    [ObservableProperty]
+    private Track? _currentTrack;
+
+    [ObservableProperty]
+    private string _trackTitle = "Nenhuma faixa";
+
+    [ObservableProperty]
+    private string _trackArtist = "Escolha uma música para começar";
+
+    [ObservableProperty]
+    private string? _coverImageUrl;
+
+    [ObservableProperty]
+    private string _coverStartHex = "#2B323D";
+
+    [ObservableProperty]
+    private string _coverEndHex = "#101318";
+
+    [ObservableProperty]
+    private string _coverMonogram = "AO";
+
+    [ObservableProperty]
+    private string _qualityLabel = "Opus 256k";
+
+    [ObservableProperty]
+    private bool _isPlaying;
+
+    [ObservableProperty]
+    private bool _isLiked;
+
+    [ObservableProperty]
+    private double _positionSeconds;
+
+    [ObservableProperty]
+    private double _durationSeconds = 1;
+
+    [ObservableProperty]
+    private string _elapsedLabel = "00:00";
+
+    [ObservableProperty]
+    private string _durationLabel = "00:00";
+
+    [ObservableProperty]
+    private double _volume;
+
+    [ObservableProperty]
+    private bool _isMuted;
+
+    [ObservableProperty]
+    private bool _isShuffle;
+
+    [ObservableProperty]
+    private RepeatMode _repeatMode;
+
+    [ObservableProperty]
+    private bool _isRepeatActive;
+
+    [ObservableProperty]
+    private bool _isRepeatOne;
+
+    [ObservableProperty]
+    private bool _isLyricsActive = true;
+
+    [ObservableProperty]
+    private bool _isQueueActive;
+
+    [ObservableProperty]
+    private string _memoryUsageLabel = "— MB";
+
+    [ObservableProperty]
+    private string? _audioStatusText;
+
+    partial void OnVolumeChanged(double value)
+    {
+        _engine.SetVolume(value / 100.0);
+        if (value > 0 && IsMuted)
+            IsMuted = false;
+    }
+
+    public void BeginSeek()
+    {
+        _isSeeking = true;
+    }
+
+    public void UpdateSeekPreview(double seconds)
+    {
+        PositionSeconds = seconds;
+        ElapsedLabel = FormatTime(TimeSpan.FromSeconds(seconds));
+    }
+
+    public async Task EndSeekAsync(double seconds)
+    {
+        _isSeeking = false;
+        PositionSeconds = seconds;
+        ElapsedLabel = FormatTime(TimeSpan.FromSeconds(seconds));
+        await _engine.SeekAsync(TimeSpan.FromSeconds(seconds));
+    }
+
+    public void SyncLikedState(string trackId, bool liked)
+    {
+        if (CurrentTrack?.Id == trackId)
+            IsLiked = liked;
+    }
+
+    public void SyncRightPanelState(bool isOpen, bool isQueueTab)
+    {
+        IsLyricsActive = isOpen && !isQueueTab;
+        IsQueueActive = isOpen && isQueueTab;
+    }
+
+    [RelayCommand]
+    private Task TogglePlayPauseAsync() => _engine.TogglePlayPauseAsync();
+
+    [RelayCommand]
+    private Task NextAsync() => _queue.NextAsync();
+
+    [RelayCommand]
+    private Task PreviousAsync() => _queue.PreviousAsync();
+
+    [RelayCommand]
+    private async Task ToggleLikeAsync()
+    {
+        if (CurrentTrack is not null)
+            await _onToggleLike(CurrentTrack);
+    }
+
+    [RelayCommand]
+    private void ToggleShuffle() => _queue.ToggleShuffle();
+
+    [RelayCommand]
+    private void CycleRepeat() => _queue.CycleRepeatMode();
+
+    [RelayCommand]
+    private void ToggleMute()
+    {
+        IsMuted = !IsMuted;
+        _engine.SetMuted(IsMuted);
+    }
+
+    [RelayCommand]
+    private void ToggleLyrics() => _onToggleLyrics();
+
+    [RelayCommand]
+    private void ToggleQueue() => _onToggleQueue();
+
+    private void OnEngineTrackChanged(Track? track)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            CurrentTrack = track;
+            if (track is null)
+                return;
+
+            TrackTitle = track.Title;
+            TrackArtist = track.Artist;
+            CoverImageUrl = track.ArtworkUrl;
+            CoverStartHex = track.CoverStartHex;
+            CoverEndHex = track.CoverEndHex;
+            CoverMonogram = track.Monogram;
+            QualityLabel = track.QualityLabel;
+            IsLiked = track.IsLiked;
+            var effectiveDuration = _engine.Duration > TimeSpan.Zero ? _engine.Duration : track.Duration;
+            DurationSeconds = Math.Max(1, effectiveDuration.TotalSeconds);
+            DurationLabel = FormatTime(effectiveDuration);
+            PositionSeconds = 0;
+            ElapsedLabel = "00:00";
+        });
+    }
+
+    private void OnEnginePlaybackStateChanged(bool playing)
+    {
+        Dispatcher.UIThread.Post(() => IsPlaying = playing);
+    }
+
+    private void OnEnginePositionChanged(TimeSpan pos)
+    {
+        if (_isSeeking)
+            return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isSeeking)
+                return;
+
+            PositionSeconds = pos.TotalSeconds;
+            ElapsedLabel = FormatTime(pos);
+        });
+    }
+
+    private void OnEngineStatusChanged(string? status)
+    {
+        Dispatcher.UIThread.Post(() => AudioStatusText = status);
+    }
+
+    private void OnQueueChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsShuffle = _queue.IsShuffle;
+            RepeatMode = _queue.RepeatMode;
+            IsRepeatActive = RepeatMode != RepeatMode.Off;
+            IsRepeatOne = RepeatMode == RepeatMode.One;
+        });
+    }
+
+    private void UpdateRamLabel()
+    {
+        var mb = Environment.WorkingSet / (1024.0 * 1024.0);
+        MemoryUsageLabel = $"{mb:F0} MB";
+    }
+
+    private static string FormatTime(TimeSpan ts) =>
+        ts.TotalHours >= 1 ? ts.ToString(@"h\:mm\:ss") : ts.ToString(@"mm\:ss");
+
+    public void Dispose()
+    {
+        _ramTimer.Stop();
+        _engine.TrackChanged -= OnEngineTrackChanged;
+        _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
+        _engine.PositionChanged -= OnEnginePositionChanged;
+        _engine.StatusChanged -= OnEngineStatusChanged;
+        _queue.QueueChanged -= OnQueueChanged;
+    }
+}

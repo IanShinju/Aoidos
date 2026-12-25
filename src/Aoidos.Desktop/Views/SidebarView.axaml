@@ -1,0 +1,202 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Aoidos.Desktop.ViewModels"
+             xmlns:controls="using:Aoidos.Desktop.Controls"
+             x:Class="Aoidos.Desktop.Views.SidebarView"
+             x:DataType="vm:MainWindowViewModel">
+
+  <Border Background="{DynamicResource BrushSidebarBg}"
+          BorderBrush="{DynamicResource BrushBorderSubtle}"
+          BorderThickness="0,0,1,0">
+    <DockPanel LastChildFill="True">
+
+      <!-- Sidebar Collapse/Expand Toggle -->
+      <Grid DockPanel.Dock="Top" Margin="10,12,10,4" ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0"
+                   Text="NAVEGAÇÃO"
+                   FontSize="10"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextMuted}"
+                   LetterSpacing="1.2"
+                   VerticalAlignment="Center"
+                   Margin="6,0,0,0"
+                   IsVisible="{Binding !IsSidebarCollapsed}" />
+        <Button Grid.Column="1"
+                Classes="icon-btn"
+                Width="32"
+                Height="28"
+                HorizontalAlignment="Center"
+                Command="{Binding ToggleSidebarCommand}"
+                ToolTip.Tip="Recolher / expandir menu lateral">
+          <PathIcon Data="{StaticResource IconSidebarToggle}" Width="15" Height="15" />
+        </Button>
+      </Grid>
+
+      <!-- Primary Navigation: Expanded = TEXT-ONLY · Collapsed = ICON-ONLY -->
+      <StackPanel DockPanel.Dock="Top" Margin="8,4,8,6" Spacing="2">
+
+        <!-- Início -->
+        <Button Classes="nav-item"
+                Classes.active="{Binding IsHomeActive}"
+                Command="{Binding NavigateHomeCommand}"
+                ToolTip.Tip="Início">
+          <Grid ColumnDefinitions="3,*">
+            <Border Grid.Column="0"
+                    Width="2.5"
+                    Height="16"
+                    CornerRadius="1"
+                    Background="{DynamicResource BrushAccent}"
+                    IsVisible="{Binding IsHomeActive}"
+                    HorizontalAlignment="Left" />
+            <Panel Grid.Column="1">
+              <!-- Expanded: pure text only -->
+              <TextBlock Text="Início"
+                         FontSize="13.5"
+                         FontWeight="Medium"
+                         Margin="12,0,0,0"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding !IsSidebarCollapsed}" />
+              <!-- Collapsed: pure icon only -->
+              <PathIcon Data="{StaticResource IconHome}"
+                        Width="17"
+                        Height="17"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding IsSidebarCollapsed}" />
+            </Panel>
+          </Grid>
+        </Button>
+
+        <!-- Mais Ouvidas -->
+        <Button Classes="nav-item"
+                Classes.active="{Binding IsTopPlayedActive}"
+                Command="{Binding NavigateTopPlayedCommand}"
+                ToolTip.Tip="Mais Ouvidas">
+          <Grid ColumnDefinitions="3,*">
+            <Border Grid.Column="0"
+                    Width="2.5"
+                    Height="16"
+                    CornerRadius="1"
+                    Background="{DynamicResource BrushAccent}"
+                    IsVisible="{Binding IsTopPlayedActive}"
+                    HorizontalAlignment="Left" />
+            <Panel Grid.Column="1">
+              <TextBlock Text="Mais Ouvidas"
+                         FontSize="13.5"
+                         FontWeight="Medium"
+                         Margin="12,0,0,0"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding !IsSidebarCollapsed}" />
+              <PathIcon Data="{StaticResource IconTopPlayed}"
+                        Width="17"
+                        Height="17"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding IsSidebarCollapsed}" />
+            </Panel>
+          </Grid>
+        </Button>
+
+        <!-- Biblioteca -->
+        <Button Classes="nav-item"
+                Classes.active="{Binding IsLibraryActive}"
+                Command="{Binding NavigateLibraryCommand}"
+                ToolTip.Tip="Biblioteca">
+          <Grid ColumnDefinitions="3,*">
+            <Border Grid.Column="0"
+                    Width="2.5"
+                    Height="16"
+                    CornerRadius="1"
+                    Background="{DynamicResource BrushAccent}"
+                    IsVisible="{Binding IsLibraryActive}"
+                    HorizontalAlignment="Left" />
+            <Panel Grid.Column="1">
+              <TextBlock Text="Biblioteca"
+                         FontSize="13.5"
+                         FontWeight="Medium"
+                         Margin="12,0,0,0"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding !IsSidebarCollapsed}" />
+              <PathIcon Data="{StaticResource IconLibrary}"
+                        Width="17"
+                        Height="17"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding IsSidebarCollapsed}" />
+            </Panel>
+          </Grid>
+        </Button>
+      </StackPanel>
+
+      <!-- Divider -->
+      <Border DockPanel.Dock="Top"
+              Height="1"
+              Background="{DynamicResource BrushBorderSubtle}"
+              Margin="12,8,12,10" />
+
+      <!-- Playlists Header (visible when expanded) -->
+      <Grid DockPanel.Dock="Top"
+            ColumnDefinitions="*,Auto"
+            Margin="16,0,10,8"
+            IsVisible="{Binding !IsSidebarCollapsed}">
+        <TextBlock Grid.Column="0"
+                   Text="PLAYLISTS"
+                   FontSize="10"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextMuted}"
+                   LetterSpacing="1.2"
+                   VerticalAlignment="Center" />
+      </Grid>
+
+      <!-- Scrollable Playlists -->
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    Padding="8,0,8,14">
+        <ItemsControl ItemsSource="{Binding SidebarPlaylists}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:PlaylistCardViewModel">
+              <Button Classes="sidebar-playlist"
+                      Classes.active="{Binding IsSelected}"
+                      Command="{Binding OpenCommand}"
+                      ToolTip.Tip="{Binding Title}"
+                      Margin="0,1">
+                <Panel>
+                  <!-- Expanded: clean text list -->
+                  <StackPanel VerticalAlignment="Center"
+                              Margin="8,0,4,0"
+                              Spacing="1"
+                              IsVisible="{Binding !$parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="13"
+                               FontWeight="Medium"
+                               Foreground="{DynamicResource BrushTextPrimary}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding TrackCountLabel}"
+                               FontSize="11"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+
+                  <!-- Collapsed: compact sharp cover icon -->
+                  <controls:CoverArtControl Width="28"
+                                            Height="28"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            ImageUrl="{Binding ArtworkUrl}"
+                                            StartHex="{Binding StartHex}"
+                                            EndHex="{Binding EndHex}"
+                                            Monogram="{Binding Monogram}"
+                                            IsLikedCollection="{Binding IsLikedCollection}"
+                                            MonogramFontSize="10"
+                                            ArtCornerRadius="3"
+                                            IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}" />
+                </Panel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+
+    </DockPanel>
+  </Border>
+</UserControl>

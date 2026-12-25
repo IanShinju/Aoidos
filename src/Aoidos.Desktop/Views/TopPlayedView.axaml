@@ -1,0 +1,145 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Aoidos.Desktop.ViewModels"
+             xmlns:controls="using:Aoidos.Desktop.Controls"
+             x:Class="Aoidos.Desktop.Views.TopPlayedView"
+             x:DataType="vm:TopPlayedViewModel">
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="24" Margin="28,24,28,44">
+
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock Text="RANKING PESSOAL"
+                     FontSize="11"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource BrushAccent}"
+                     LetterSpacing="1.2" />
+          <TextBlock Text="Mais Ouvidas"
+                     FontSize="26"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource BrushTextPrimary}" />
+          <TextBlock Text="As faixas com mais reproduções sincronizadas na sua conta."
+                     FontSize="13"
+                     Foreground="{DynamicResource BrushTextSecondary}" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
+          <Button Classes="gold-pill" Command="{Binding PlayAllCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <PathIcon Data="{StaticResource IconPlay}" Width="13" Height="13" />
+              <TextBlock Text="Tocar tudo" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="ghost-pill" Command="{Binding ShuffleAllCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <PathIcon Data="{StaticResource IconShuffle}" Width="14" Height="14" />
+              <TextBlock Text="Aleatório" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- Ranked Track List (frameless) -->
+      <ItemsControl ItemsSource="{Binding Tracks}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <Button Classes="track-row" Command="{Binding PlayCommand}">
+                <Grid ColumnDefinitions="36,50,*,*,96,42,50">
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding RankLabel}"
+                             FontSize="12"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource BrushTextMuted}"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             IsVisible="{Binding !IsCurrentTrack}" />
+                  <PathIcon Grid.Column="0"
+                            Data="{StaticResource IconPlay}"
+                            Width="12"
+                            Height="12"
+                            Foreground="{DynamicResource BrushAccent}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding IsCurrentTrack}" />
+
+                  <controls:CoverArtControl Grid.Column="1"
+                                            Width="36"
+                                            Height="36"
+                                            HorizontalAlignment="Left"
+                                            ImageUrl="{Binding ArtworkUrl}"
+                                            StartHex="{Binding StartHex}"
+                                            EndHex="{Binding EndHex}"
+                                            Monogram="{Binding Monogram}"
+                                            MonogramFontSize="12"
+                                            ArtCornerRadius="3" />
+
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource BrushTextPrimary}"
+                               TextTrimming="CharacterEllipsis"
+                               IsVisible="{Binding !IsCurrentTrack}" />
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource BrushAccent}"
+                               TextTrimming="CharacterEllipsis"
+                               IsVisible="{Binding IsCurrentTrack}" />
+                    <TextBlock Text="{Binding Artist}"
+                               FontSize="12"
+                               Foreground="{DynamicResource BrushTextSecondary}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+
+                  <TextBlock Grid.Column="3"
+                             Text="{Binding Album}"
+                             FontSize="12"
+                             Foreground="{DynamicResource BrushTextMuted}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+
+                  <TextBlock Grid.Column="4"
+                             Text="{Binding PlayCountLabel}"
+                             FontSize="11.5"
+                             Foreground="{DynamicResource BrushTextMuted}"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center" />
+
+                  <Button Grid.Column="5"
+                          Classes="icon-btn"
+                          Width="30"
+                          Height="30"
+                          Command="{Binding ToggleLikeCommand}">
+                    <Panel>
+                      <PathIcon Data="{StaticResource IconSparkOutline}"
+                                Width="14"
+                                Height="14"
+                                Foreground="{DynamicResource BrushTextMuted}"
+                                IsVisible="{Binding !IsLiked}" />
+                      <PathIcon Data="{StaticResource IconSparkFilled}"
+                                Width="14"
+                                Height="14"
+                                Foreground="{DynamicResource BrushLikeActive}"
+                                IsVisible="{Binding IsLiked}" />
+                    </Panel>
+                  </Button>
+
+                  <TextBlock Grid.Column="6"
+                             Text="{Binding DurationFormatted}"
+                             FontSize="11.5"
+                             Foreground="{DynamicResource BrushTextMuted}"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

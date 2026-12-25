@@ -1,0 +1,55 @@
+using Aoidos.Desktop.ViewModels;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+
+namespace Aoidos.Desktop.Views;
+
+public partial class LyricsPanelView : UserControl
+{
+    private LyricsPanelViewModel? _vm;
+
+    public LyricsPanelView()
+    {
+        InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
+        LyricsScrollViewer.AddHandler(PointerWheelChangedEvent, OnManualScroll, RoutingStrategies.Tunnel);
+    }
+
+    private void OnDataContextChanged(object? sender, EventArgs e)
+    {
+        if (_vm is not null)
+            _vm.ActiveLineIndexChanged -= ScrollToActiveLine;
+
+        _vm = DataContext as LyricsPanelViewModel;
+        if (_vm is not null)
+            _vm.ActiveLineIndexChanged += ScrollToActiveLine;
+    }
+
+    private void OnManualScroll(object? sender, PointerWheelEventArgs e)
+    {
+        _vm?.NotifyManualScroll();
+    }
+
+    private void ScrollToActiveLine(int index)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (index < 0 || LyricsItemsControl is null || LyricsScrollViewer is null)
+                return;
+
+            var container = LyricsItemsControl.ContainerFromIndex(index);
+            if (container is null)
+                return;
+
+            var pos = container.TranslatePoint(new Point(0, 0), LyricsItemsControl);
+            if (pos is null)
+                return;
+
+            var targetY = Math.Max(0, pos.Value.Y - (LyricsScrollViewer.Viewport.Height * 0.34));
+            LyricsScrollViewer.Offset = new Vector(0, targetY);
+        }, DispatcherPriority.Background);
+    }
+}

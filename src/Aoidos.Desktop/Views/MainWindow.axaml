@@ -1,0 +1,383 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Aoidos.Desktop.ViewModels"
+        xmlns:views="using:Aoidos.Desktop.Views"
+        xmlns:conv="using:Aoidos.Desktop.Converters"
+        x:Class="Aoidos.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Aoidos"
+        Icon="avares://Aoidos/Assets/aoidos.ico"
+        Width="1360"
+        Height="840"
+        MinWidth="960"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="52"
+        TransparencyLevelHint="Mica, AcrylicBlur, None"
+        Background="{DynamicResource BrushCanvasBg}">
+
+  <Grid>
+    <!-- Main Shell Grid -->
+    <Grid RowDefinitions="52, *, 84">
+
+      <!-- ROW 0: Minimal Architectural Titlebar -->
+      <Border Grid.Row="0"
+              Name="TitleBarRegion"
+              Background="{DynamicResource BrushCanvasBg}"
+              BorderBrush="{DynamicResource BrushBorderSubtle}"
+              BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="216, *, 290">
+
+          <!-- Left: Mountain+Wave Brand Mark + Back/Forward -->
+          <Grid Grid.Column="0" ColumnDefinitions="*,Auto" Margin="14,0,8,0" VerticalAlignment="Center">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center" IsHitTestVisible="False">
+              <PathIcon Data="{StaticResource IconBrandAoidos}"
+                        Width="20"
+                        Height="20"
+                        Foreground="{DynamicResource BrushAccent}" />
+              <TextBlock Text="Aoidos"
+                         FontSize="15"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource BrushTextPrimary}"
+                         LetterSpacing="0.5"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <Button Classes="icon-btn"
+                      Width="26"
+                      Height="26"
+                      Command="{Binding GoBackCommand}"
+                      IsEnabled="{Binding CanGoBack}"
+                      ToolTip.Tip="Voltar">
+                <PathIcon Data="{StaticResource IconBack}" Width="13" Height="13" />
+              </Button>
+              <Button Classes="icon-btn"
+                      Width="26"
+                      Height="26"
+                      Command="{Binding GoForwardCommand}"
+                      IsEnabled="{Binding CanGoForward}"
+                      ToolTip.Tip="Avançar">
+                <PathIcon Data="{StaticResource IconForward}" Width="13" Height="13" />
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <!-- Center: Crisp 4px Search Bar -->
+          <Border Grid.Column="1"
+                  MaxWidth="440"
+                  Height="32"
+                  CornerRadius="4"
+                  Background="{DynamicResource BrushCardBg}"
+                  BorderBrush="{DynamicResource BrushBorderSubtle}"
+                  BorderThickness="1"
+                  Padding="10,0,8,0"
+                  VerticalAlignment="Center"
+                  HorizontalAlignment="Stretch">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <PathIcon Grid.Column="0"
+                        Data="{StaticResource IconSearch}"
+                        Width="14"
+                        Height="14"
+                        Foreground="{DynamicResource BrushTextMuted}"
+                        VerticalAlignment="Center" />
+
+              <TextBox Grid.Column="1"
+                       Name="SearchBox"
+                       Classes="search-input"
+                       Watermark="Buscar músicas, artistas, playlists..."
+                       Text="{Binding SearchQuery, Mode=TwoWay}" />
+
+              <Panel Grid.Column="2" VerticalAlignment="Center">
+                <Button Classes="icon-btn"
+                        Width="22"
+                        Height="22"
+                        Command="{Binding ClearSearchCommand}"
+                        IsVisible="{Binding HasSearchQuery}"
+                        ToolTip.Tip="Limpar busca">
+                  <PathIcon Data="{StaticResource IconClear}" Width="11" Height="11" />
+                </Button>
+                <Border Background="{DynamicResource BrushCardHoverBg}"
+                        CornerRadius="2"
+                        Padding="6,2"
+                        IsVisible="{Binding !HasSearchQuery}"
+                        IsHitTestVisible="False">
+                  <TextBlock Text="/"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource BrushTextMuted}" />
+                </Border>
+              </Panel>
+            </Grid>
+          </Border>
+
+          <!-- Right: Clickable Connect YouTube Account + Window Controls -->
+          <StackPanel Grid.Column="2"
+                      Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Spacing="4"
+                      Margin="0,0,8,0">
+
+            <Button Classes="icon-btn"
+                    Height="30"
+                    Padding="10,0"
+                    Margin="0,0,8,0"
+                    Command="{Binding OpenConnectModalCommand}"
+                    ToolTip.Tip="Gerenciar fontes de música conectadas">
+              <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <Ellipse Width="6"
+                         Height="6"
+                         Fill="{DynamicResource BrushSecondaryAccent}"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding IsAccountConnected}" />
+                <Ellipse Width="6"
+                         Height="6"
+                         Fill="{DynamicResource BrushAccent}"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding !IsAccountConnected}" />
+                <TextBlock Text="{Binding AccountStatusText}"
+                           FontSize="12"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource BrushTextPrimary}"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="window-caption" Click="OnMinimizeClick" ToolTip.Tip="Minimizar">
+              <PathIcon Data="{StaticResource IconMinimize}" Width="11" Height="11" />
+            </Button>
+            <Button Classes="window-caption" Click="OnMaximizeClick" ToolTip.Tip="Maximizar / Restaurar">
+              <PathIcon Data="{StaticResource IconMaximize}" Width="11" Height="11" />
+            </Button>
+            <Button Classes="window-caption window-close" Click="OnCloseClick" ToolTip.Tip="Fechar">
+              <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
+            </Button>
+          </StackPanel>
+
+        </Grid>
+      </Border>
+
+      <!-- ROW 1: Main 3-Column Shell (Collapsible Sidebar | Fluid Viewport | Collapsible Artwork & Lyrics) -->
+      <Grid Grid.Row="1" ColumnDefinitions="Auto, *, Auto">
+
+        <!-- Left Collapsible Sidebar (216px text-only <-> 56px icon-only) -->
+        <Border Grid.Column="0"
+                Width="{Binding SidebarWidth}"
+                ClipToBounds="True">
+          <Border.Transitions>
+            <Transitions>
+              <DoubleTransition Property="Width" Duration="0:0:0.22" Easing="CubicEaseOut" />
+            </Transitions>
+          </Border.Transitions>
+          <views:SidebarView DataContext="{Binding}" />
+        </Border>
+
+        <!-- Center Content Viewport -->
+        <Grid Grid.Column="1" Background="{DynamicResource BrushViewportBg}" ClipToBounds="True">
+          <Border Height="260"
+                  VerticalAlignment="Top"
+                  IsHitTestVisible="False"
+                  Background="{Binding DynamicAmbientHex, Converter={x:Static conv:HexToAmbientBrushConverter.Instance}}" />
+
+          <TransitioningContentControl Content="{Binding CurrentViewModel}">
+            <TransitioningContentControl.PageTransition>
+              <CrossFade Duration="0:0:0.18" />
+            </TransitioningContentControl.PageTransition>
+          </TransitioningContentControl>
+
+          <!-- Subtle bottom edge fade so scrolling feed cleanly separates from the player dock -->
+          <Border Height="18"
+                  VerticalAlignment="Bottom"
+                  IsHitTestVisible="False">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Color="#0011151A" Offset="0" />
+                <GradientStop Color="#FF11151A" Offset="1" />
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+        </Grid>
+
+        <!-- Right Collapsible Always-Visible Artwork & Lyrics Pane -->
+        <Border Grid.Column="2"
+                Width="{Binding LyricsPanel.PanelWidth}"
+                ClipToBounds="True">
+          <Border.Transitions>
+            <Transitions>
+              <DoubleTransition Property="Width" Duration="0:0:0.24" Easing="CubicEaseOut" />
+            </Transitions>
+          </Border.Transitions>
+          <views:LyricsPanelView Width="348" DataContext="{Binding LyricsPanel}" />
+        </Border>
+
+      </Grid>
+
+      <!-- ROW 2: Persistent Bottom Playback Dock -->
+      <views:PlayerBarView Grid.Row="2" DataContext="{Binding PlayerBar}" />
+
+    </Grid>
+
+    <!-- Inline Modal Overlay: Minimal & Calm Music Sources -->
+    <Grid Background="#B806080B"
+          IsVisible="{Binding IsConnectModalOpen}">
+      <Border Width="420"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center"
+              Background="{DynamicResource BrushOverlayBg}"
+              BorderBrush="{DynamicResource BrushBorderDefault}"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="22">
+        <StackPanel Spacing="16">
+
+          <!-- Clean Header -->
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="Fontes de música"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Classes="icon-btn"
+                    Width="28"
+                    Height="28"
+                    Command="{Binding CloseConnectModalCommand}">
+              <PathIcon Data="{StaticResource IconClear}" Width="12" Height="12" />
+            </Button>
+          </Grid>
+
+          <!-- Source Row 1: YouTube Music -->
+          <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Ellipse Width="6"
+                         Height="6"
+                         Fill="{DynamicResource BrushSecondaryAccent}"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding IsAccountConnected}" />
+                <TextBlock Text="YouTube Music"
+                           FontSize="14"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource BrushTextPrimary}" />
+              </StackPanel>
+              <TextBlock Text="{Binding AccountStatusText}"
+                         FontSize="12"
+                         Foreground="{DynamicResource BrushTextMuted}"
+                         IsVisible="{Binding IsAccountConnected}" />
+              <TextBlock Text="Conecte com sua conta Google"
+                         FontSize="12"
+                         Foreground="{DynamicResource BrushTextMuted}"
+                         IsVisible="{Binding !IsAccountConnected}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="gold-pill"
+                      Height="32"
+                      Padding="14,0"
+                      Content="Conectar"
+                      Command="{Binding SignInWithGoogleCommand}"
+                      IsEnabled="{Binding !IsConnecting}"
+                      IsVisible="{Binding !IsAccountConnected}" />
+              <Button Classes="ghost-pill"
+                      Height="32"
+                      Padding="12,0"
+                      Content="Trocar"
+                      Command="{Binding SignInWithGoogleCommand}"
+                      IsEnabled="{Binding !IsConnecting}"
+                      IsVisible="{Binding IsAccountConnected}" />
+              <Button Classes="text-link"
+                      Content="Sair"
+                      Command="{Binding DisconnectAccountCommand}"
+                      IsVisible="{Binding IsAccountConnected}" />
+            </StackPanel>
+          </Grid>
+
+          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
+
+          <!-- Source Row 2: Local Library (Future) -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="Biblioteca local"
+                         FontSize="14"
+                         FontWeight="Medium"
+                         Foreground="{DynamicResource BrushTextSecondary}" />
+              <TextBlock Text="Pastas do PC (FLAC, MP3, Opus)"
+                         FontSize="12"
+                         Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <TextBlock Grid.Column="1"
+                       Text="Em breve"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       VerticalAlignment="Center" />
+          </Grid>
+
+          <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
+
+          <!-- Economy Mode Toggle (replaces overlay button on album art) -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="Modo economia"
+                         FontSize="14"
+                         FontWeight="Medium"
+                         Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Exibir apenas capa estática (sem vídeos/animações)"
+                         FontSize="12"
+                         Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          IsChecked="{Binding LyricsPanel.PreferStaticAlbumArt, Mode=TwoWay}"
+                          OnContent=""
+                          OffContent=""
+                          VerticalAlignment="Center" />
+          </Grid>
+
+          <!-- Status / Feedback -->
+          <TextBlock Text="{Binding ConnectStatusMessage}"
+                     FontSize="12"
+                     Foreground="{DynamicResource BrushSecondaryAccent}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding ConnectStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <!-- Discreet Manual Fallback -->
+          <StackPanel Spacing="8">
+            <Button Classes="text-link"
+                    HorizontalAlignment="Left"
+                    Padding="0"
+                    FontSize="11.5"
+                    Foreground="{DynamicResource BrushTextMuted}"
+                    Content="Importar sessão manualmente"
+                    Command="{Binding ToggleManualCookieInputCommand}" />
+
+            <StackPanel Spacing="8" IsVisible="{Binding ShowManualCookieInput}">
+              <TextBox Text="{Binding CookieInput, Mode=TwoWay}"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       Height="70"
+                       Watermark="Cole o Cookie ou cURL de music.youtube.com..."
+                       Background="{DynamicResource BrushCanvasBg}"
+                       BorderBrush="{DynamicResource BrushBorderDefault}"
+                       BorderThickness="1"
+                       CornerRadius="4"
+                       Foreground="{DynamicResource BrushTextPrimary}"
+                       FontSize="12"
+                       Padding="10,8" />
+              <Button Classes="ghost-pill"
+                      Height="30"
+                      HorizontalAlignment="Right"
+                      Content="Validar"
+                      Command="{Binding ConnectAccountCommand}"
+                      IsEnabled="{Binding !IsConnecting}" />
+            </StackPanel>
+          </StackPanel>
+
+        </StackPanel>
+      </Border>
+    </Grid>
+
+  </Grid>
+</Window>

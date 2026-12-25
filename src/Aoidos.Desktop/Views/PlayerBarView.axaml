@@ -1,0 +1,257 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Aoidos.Desktop.ViewModels"
+             xmlns:controls="using:Aoidos.Desktop.Controls"
+             x:Class="Aoidos.Desktop.Views.PlayerBarView"
+             x:DataType="vm:PlayerBarViewModel">
+
+  <Border Height="84"
+          Background="{DynamicResource BrushDockBg}"
+          BorderBrush="{DynamicResource BrushBorderSubtle}"
+          BorderThickness="0,1,0,0"
+          Padding="16,0">
+    <Grid ColumnDefinitions="1*, 1.45*, 1*">
+
+      <!-- Left: Now Playing Info -->
+      <Grid Grid.Column="0" ColumnDefinitions="62,*,Auto" VerticalAlignment="Center">
+        <controls:CoverArtControl Grid.Column="0"
+                                  Width="50"
+                                  Height="50"
+                                  HorizontalAlignment="Left"
+                                  ImageUrl="{Binding CoverImageUrl}"
+                                  StartHex="{Binding CoverStartHex}"
+                                  EndHex="{Binding CoverEndHex}"
+                                  Monogram="{Binding CoverMonogram}"
+                                  MonogramFontSize="15"
+                                  ArtCornerRadius="4" />
+
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="{Binding TrackTitle}"
+                     FontSize="13.5"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource BrushTextPrimary}"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding TrackArtist}"
+                     FontSize="12"
+                     Foreground="{DynamicResource BrushTextSecondary}"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <!-- Vibin Resonance Spark (Like) -->
+        <Button Grid.Column="2"
+                Classes="icon-btn"
+                Width="32"
+                Height="32"
+                Command="{Binding ToggleLikeCommand}"
+                ToolTip.Tip="Salvar nos favoritos">
+          <Panel>
+            <PathIcon Data="{StaticResource IconSparkOutline}"
+                      Width="16"
+                      Height="16"
+                      Foreground="{DynamicResource BrushControlIcon}"
+                      IsVisible="{Binding !IsLiked}" />
+            <PathIcon Data="{StaticResource IconSparkFilled}"
+                      Width="16"
+                      Height="16"
+                      Foreground="{DynamicResource BrushLikeActive}"
+                      IsVisible="{Binding IsLiked}" />
+          </Panel>
+        </Button>
+      </Grid>
+
+      <!-- Center: Transport Controls + Always-Visible Seekbar -->
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Margin="16,0">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12">
+          <!-- Shuffle -->
+          <Button Classes="icon-btn"
+                  Classes.active="{Binding IsShuffle}"
+                  Width="30"
+                  Height="30"
+                  Command="{Binding ToggleShuffleCommand}"
+                  ToolTip.Tip="Ordem aleatória">
+            <Grid>
+              <PathIcon Data="{StaticResource IconShuffle}" Width="15" Height="15" />
+              <Ellipse Width="4"
+                       Height="4"
+                       Fill="{DynamicResource BrushAccent}"
+                       VerticalAlignment="Bottom"
+                       HorizontalAlignment="Center"
+                       Margin="0,0,0,1"
+                       IsVisible="{Binding IsShuffle}" />
+            </Grid>
+          </Button>
+
+          <!-- Previous -->
+          <Button Classes="icon-btn"
+                  Width="32"
+                  Height="32"
+                  Command="{Binding PreviousCommand}"
+                  ToolTip.Tip="Anterior">
+            <PathIcon Data="{StaticResource IconPrevious}" Width="16" Height="16" />
+          </Button>
+
+          <!-- Primary Play/Pause Button (Warm Sand + Deep Mineral Ink glyph — ALWAYS visible) -->
+          <Button Classes="primary-play-fab"
+                  Command="{Binding TogglePlayPauseCommand}"
+                  ToolTip.Tip="Reproduzir / Pausar (Espaço)">
+            <Panel>
+              <PathIcon Data="{StaticResource IconPlay}"
+                        Width="15"
+                        Height="15"
+                        Margin="2,0,0,0"
+                        Foreground="{DynamicResource BrushPlayFabIcon}"
+                        IsVisible="{Binding !IsPlaying}" />
+              <PathIcon Data="{StaticResource IconPause}"
+                        Width="15"
+                        Height="15"
+                        Foreground="{DynamicResource BrushPlayFabIcon}"
+                        IsVisible="{Binding IsPlaying}" />
+            </Panel>
+          </Button>
+
+          <!-- Next -->
+          <Button Classes="icon-btn"
+                  Width="32"
+                  Height="32"
+                  Command="{Binding NextCommand}"
+                  ToolTip.Tip="Próxima">
+            <PathIcon Data="{StaticResource IconNext}" Width="16" Height="16" />
+          </Button>
+
+          <!-- Repeat -->
+          <Button Classes="icon-btn"
+                  Classes.active="{Binding IsRepeatActive}"
+                  Width="30"
+                  Height="30"
+                  Command="{Binding CycleRepeatCommand}"
+                  ToolTip.Tip="Repetir">
+            <Grid>
+              <PathIcon Data="{StaticResource IconRepeat}" Width="15" Height="15" />
+              <TextBlock Text="1"
+                         FontSize="8.5"
+                         FontWeight="Bold"
+                         Foreground="{DynamicResource BrushAccent}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding IsRepeatOne}" />
+              <Ellipse Width="4"
+                       Height="4"
+                       Fill="{DynamicResource BrushAccent}"
+                       VerticalAlignment="Bottom"
+                       HorizontalAlignment="Center"
+                       Margin="0,0,0,1"
+                       IsVisible="{Binding IsRepeatActive}" />
+            </Grid>
+          </Button>
+        </StackPanel>
+
+        <!-- Always-Visible Seekbar -->
+        <Grid ColumnDefinitions="44,*,44" MaxWidth="540" Margin="0,5,0,0">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding ElapsedLabel}"
+                     FontSize="11"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     HorizontalAlignment="Right"
+                     VerticalAlignment="Center"
+                     Margin="0,0,8,0" />
+
+          <Slider Grid.Column="1"
+                  Name="SeekSlider"
+                  Classes="slim-slider"
+                  Minimum="0"
+                  Maximum="{Binding DurationSeconds}"
+                  Value="{Binding PositionSeconds, Mode=TwoWay}" />
+
+          <TextBlock Grid.Column="2"
+                     Text="{Binding DurationLabel}"
+                     FontSize="11"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     HorizontalAlignment="Left"
+                     VerticalAlignment="Center"
+                     Margin="8,0,0,0" />
+        </Grid>
+      </StackPanel>
+
+      <!-- Right: Lyrics/Queue Toggles, Always-Visible Volume Slider, Native Efficiency Tag -->
+      <StackPanel Grid.Column="2"
+                  Orientation="Horizontal"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Center"
+                  Spacing="6">
+
+        <Button Classes="icon-btn"
+                Classes.active="{Binding IsLyricsActive}"
+                Width="32"
+                Height="32"
+                Command="{Binding ToggleLyricsCommand}"
+                ToolTip.Tip="Mostrar / recolher Letras">
+          <PathIcon Data="{StaticResource IconLyrics}" Width="15" Height="15" />
+        </Button>
+
+        <Button Classes="icon-btn"
+                Classes.active="{Binding IsQueueActive}"
+                Width="32"
+                Height="32"
+                Command="{Binding ToggleQueueCommand}"
+                ToolTip.Tip="Fila de reprodução">
+          <PathIcon Data="{StaticResource IconQueue}" Width="15" Height="15" />
+        </Button>
+
+        <Button Classes="icon-btn"
+                Width="28"
+                Height="28"
+                Margin="4,0,0,0"
+                Command="{Binding ToggleMuteCommand}"
+                ToolTip.Tip="Silenciar">
+          <Panel>
+            <PathIcon Data="{StaticResource IconVolumeHigh}" Width="15" Height="15" IsVisible="{Binding !IsMuted}" />
+            <PathIcon Data="{StaticResource IconVolumeMute}" Width="15" Height="15" Foreground="{DynamicResource BrushDangerHover}" IsVisible="{Binding IsMuted}" />
+          </Panel>
+        </Button>
+
+        <Slider Classes="slim-slider"
+                Width="86"
+                Minimum="0"
+                Maximum="100"
+                Value="{Binding Volume, Mode=TwoWay}"
+                Foreground="{DynamicResource BrushSliderFillVolume}" />
+
+        <!-- Minimal Native RAM & Quality Readout (sharp 3px) -->
+        <Border Height="24"
+                CornerRadius="3"
+                Background="{DynamicResource BrushCardBg}"
+                BorderBrush="{DynamicResource BrushBorderSubtle}"
+                BorderThickness="1"
+                Padding="8,0"
+                Margin="6,0,0,0"
+                ToolTip.Tip="Consumo real de RAM do processo nativo Aoidos">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Ellipse Width="5" Height="5" Fill="{DynamicResource BrushSuccess}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding MemoryUsageLabel}"
+                       FontSize="10.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       VerticalAlignment="Center" />
+            <TextBlock Text="·"
+                       FontSize="10.5"
+                       Foreground="{DynamicResource BrushTextDisabled}"
+                       VerticalAlignment="Center" />
+            <TextBlock Text="{Binding QualityLabel}"
+                       FontSize="10.5"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       VerticalAlignment="Center"
+                       IsVisible="{Binding AudioStatusText, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+            <TextBlock Text="{Binding AudioStatusText}"
+                       FontSize="10.5"
+                       Foreground="{DynamicResource BrushAccent}"
+                       VerticalAlignment="Center"
+                       MaxWidth="140"
+                       TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding AudioStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+    </Grid>
+  </Border>
+</UserControl>

@@ -1,0 +1,261 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text;
+using Aoidos.Core.YouTube;
+
+namespace Aoidos.Audio.Engines;
+
+/// <summary>
+/// On-demand yt-dlp audio fetcher with persistent local disk cache (%LocalAppData%\Aoidos\cache\audio).
+/// Once a track is cached locally, future plays are 0ms instant with ZERO yt-dlp invocations and ZERO network usage.
+/// </summary>
+public sealed class YtDlpStreamResolver
+{
+    private const string OfficialDownloadUrl =
+        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+    private const long MaxCacheBytes = 1500L * 1024 * 1024; // 1.5 GB smart LRU cap
+
+    private readonly LocalSessionStore _sessionStore = new();
+    private readonly ConcurrentDictionary<string, Task<string>> _inFlight = new();
+    private readonly SemaphoreSlim _toolLock = new(1, 1);
+    private readonly string _toolsDir;
+    private readonly string _cacheDir;
+    private readonly string _tempDir;
+
+    public YtDlpStreamResolver()
+    {
+        var appData = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Aoidos");
+
+        _toolsDir = Path.Combine(appData, "tools");
+        _cacheDir = Path.Combine(appData, "cache", "audio");
+        _tempDir = Path.Combine(Path.GetTempPath(), "AoidosAudio");
+
+        Directory.CreateDirectory(_toolsDir);
+        Directory.CreateDirectory(_cacheDir);
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public string CacheDirectory => _cacheDir;
+
+    public string? TryGetCachedFile(string videoId)
+    {
+        if (string.IsNullOrWhiteSpace(videoId))
+            return null;
+
+        foreach (var ext in new[] { "m4a", "mp4", "mp3", "webm", "opus" })
+        {
+            var path = Path.Combine(_cacheDir, $"{videoId}.{ext}");
+            if (File.Exists(path) && new FileInfo(path).Length > 16_384)
+            {
+                try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); } catch { }
+                return path;
+            }
+        }
+
+        return null;
+    }
+
+    public void InvalidateCache(string videoId)
+    {
+        foreach (var ext in new[] { "m4a", "mp4", "mp3", "webm", "opus" })
+        {
+            var path = Path.Combine(_cacheDir, $"{videoId}.{ext}");
+            if (File.Exists(path))
+            {
+                try { File.Delete(path); } catch { }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns local cached audio file if present; otherwise downloads via yt-dlp in a single pass
+    /// and persists it into %LocalAppData%\Aoidos\cache\audio\.
+    /// Deduplicates concurrent requests for the same track (e.g. preloader + user click).
+    /// </summary>
+    public Task<string> GetOrDownloadAsync(
+        string videoId,
+        Action<string>? onStatus = null,
+        CancellationToken ct = default)
+    {
+        var cached = TryGetCachedFile(videoId);
+        if (cached is not null)
+            return Task.FromResult(cached);
+
+        // Deduplicate: if preloader is already downloading this exact track, await the same task!
+        var sharedTask = _inFlight.GetOrAdd(videoId, id => DownloadInternalAsync(id, onStatus));
+        return sharedTask.WaitAsync(ct);
+    }
+
+    private async Task<string> DownloadInternalAsync(string videoId, Action<string>? onStatus)
+    {
+        string? cookieFile = null;
+        try
+        {
+            var ytDlpPath = await EnsureYtDlpAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
+            cookieFile = WriteTempNetscapeCookies();
+
+            onStatus?.Invoke("Preparando áudio...");
+
+            var stagingPrefix = Path.Combine(_tempDir, $"dl_{videoId}_{Guid.NewGuid():N}");
+            var outTemplate = stagingPrefix + ".%(ext)s";
+
+            // Prefer progressive non-DASH M4A (itag 140 / m4a) which Windows MediaFoundation decodes natively
+            var args = new List<string>
+            {
+                "--no-playlist",
+                "--no-warnings",
+                "--no-check-certificates",
+                "--js-runtimes", "node",
+                "--remote-components", "ejs:github",
+                "-f", "140/bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio/best",
+                "--print", "after_move:filepath",
+                "-o", outTemplate
+            };
+
+            if (cookieFile is not null)
+            {
+                args.Add("--cookies");
+                args.Add(cookieFile);
+            }
+
+            args.Add($"https://music.youtube.com/watch?v={videoId}");
+
+            var (exitCode, stdout, stderr) = await RunProcessAsync(ytDlpPath, args, CancellationToken.None).ConfigureAwait(false);
+            var downloadedPath = stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim();
+
+            if (exitCode != 0 || string.IsNullOrWhiteSpace(downloadedPath) || !File.Exists(downloadedPath))
+            {
+                var errLine = stderr
+                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                    .LastOrDefault(l => l.Contains("ERROR:", StringComparison.OrdinalIgnoreCase))
+                    ?? stderr.Trim();
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(errLine) ? "Falha ao baixar faixa." : errLine);
+            }
+
+            var ext = Path.GetExtension(downloadedPath).TrimStart('.');
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = "m4a";
+
+            var finalCachePath = Path.Combine(_cacheDir, $"{videoId}.{ext}");
+            File.Move(downloadedPath, finalCachePath, overwrite: true);
+
+            EnforceCacheSizeLimit();
+            return finalCachePath;
+        }
+        finally
+        {
+            _inFlight.TryRemove(videoId, out _);
+            if (cookieFile is not null)
+            {
+                try { File.Delete(cookieFile); } catch { }
+            }
+        }
+    }
+
+    private void EnforceCacheSizeLimit()
+    {
+        try
+        {
+            var files = new DirectoryInfo(_cacheDir)
+                .EnumerateFiles()
+                .OrderBy(f => f.LastAccessTimeUtc)
+                .ToList();
+
+            long total = files.Sum(f => f.Length);
+            foreach (var f in files)
+            {
+                if (total <= MaxCacheBytes)
+                    break;
+
+                total -= f.Length;
+                try { f.Delete(); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    private async Task<string> EnsureYtDlpAsync(Action<string>? onStatus, CancellationToken ct)
+    {
+        var localBin = Path.Combine(_toolsDir, "yt-dlp.exe");
+        if (File.Exists(localBin))
+            return localBin;
+
+        await _toolLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (File.Exists(localBin))
+                return localBin;
+
+            onStatus?.Invoke("Baixando extrator (1ª vez)...");
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Aoidos/0.1");
+            var bytes = await http.GetByteArrayAsync(OfficialDownloadUrl, ct).ConfigureAwait(false);
+            var tmp = localBin + ".tmp";
+            await File.WriteAllBytesAsync(tmp, bytes, ct).ConfigureAwait(false);
+            File.Move(tmp, localBin, overwrite: true);
+            return localBin;
+        }
+        finally
+        {
+            _toolLock.Release();
+        }
+    }
+
+    private string? WriteTempNetscapeCookies()
+    {
+        var session = _sessionStore.Load();
+        if (session is null || !session.IsValid)
+            return null;
+
+        var map = session.ParseCookies();
+        if (map.Count == 0)
+            return null;
+
+        var path = Path.Combine(_tempDir, $"ck_{Guid.NewGuid():N}.txt");
+        var sb = new StringBuilder();
+        sb.Append("# Netscape HTTP Cookie File\n");
+        var expiry = DateTimeOffset.UtcNow.AddYears(1).ToUnixTimeSeconds();
+
+        foreach (var (name, value) in map)
+        {
+            var secure = name.StartsWith("__Secure-", StringComparison.OrdinalIgnoreCase) ||
+                         name.StartsWith("__Host-", StringComparison.OrdinalIgnoreCase)
+                ? "TRUE"
+                : "FALSE";
+
+            sb.Append(".youtube.com\tTRUE\t/\t").Append(secure).Append('\t').Append(expiry).Append('\t')
+              .Append(name).Append('\t').Append(value).Append('\n');
+        }
+
+        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return path;
+    }
+
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(
+        string fileName,
+        IEnumerable<string> args,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        foreach (var a in args)
+            psi.ArgumentList.Add(a);
+
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Não foi possível iniciar yt-dlp.");
+
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+
+        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        return (proc.ExitCode, await stdoutTask.ConfigureAwait(false), await stderrTask.ConfigureAwait(false));
+    }
+}

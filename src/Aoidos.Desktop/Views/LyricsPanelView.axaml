@@ -1,0 +1,217 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Aoidos.Desktop.ViewModels"
+             xmlns:controls="using:Aoidos.Desktop.Controls"
+             x:Class="Aoidos.Desktop.Views.LyricsPanelView"
+             x:DataType="vm:LyricsPanelViewModel">
+
+  <Border Background="{DynamicResource BrushLyricsBg}"
+          BorderBrush="{DynamicResource BrushBorderSubtle}"
+          BorderThickness="1,0,0,0">
+    <DockPanel LastChildFill="True">
+
+      <!-- Top Showcase: Prominent Album/Single Artwork + Static Cover Toggle + Borderless Tabs -->
+      <StackPanel DockPanel.Dock="Top" Margin="20,18,20,0" Spacing="14">
+
+        <!-- Large Focused Album/Single Artwork (pure, unobstructed cover) -->
+        <controls:CoverArtControl Width="236"
+                                  Height="236"
+                                  HorizontalAlignment="Center"
+                                  ImageUrl="{Binding CoverImageUrl}"
+                                  StartHex="{Binding CoverStartHex}"
+                                  EndHex="{Binding CoverEndHex}"
+                                  Monogram="{Binding CoverMonogram}"
+                                  MonogramFontSize="52"
+                                  ArtCornerRadius="6" />
+
+        <!-- Track Title, Artist & Album -->
+        <StackPanel Spacing="2">
+          <TextBlock Text="{Binding TrackTitle}"
+                     FontSize="15.5"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource BrushTextPrimary}"
+                     TextTrimming="CharacterEllipsis" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{Binding TrackArtist}"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="·"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource BrushTextMuted}" />
+            <TextBlock Text="{Binding TrackAlbum}"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Borderless Underline Tabs -->
+        <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1">
+          <StackPanel Orientation="Horizontal" Spacing="20">
+            <Button Classes="underline-tab"
+                    Classes.active="{Binding IsLyricsTab}"
+                    Command="{Binding SelectLyricsTabCommand}"
+                    Content="Letras" />
+            <Button Classes="underline-tab"
+                    Classes.active="{Binding IsQueueTab}"
+                    Command="{Binding SelectQueueTabCommand}"
+                    Content="Fila" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- Footer: Minimal Sync Status -->
+      <Grid DockPanel.Dock="Bottom"
+            Height="32"
+            ColumnDefinitions="*,Auto"
+            Margin="20,0">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding IsLyricsTab}">
+          <Ellipse Width="5" Height="5" Fill="{DynamicResource BrushSecondaryAccent}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding LyricsSourceBadge}"
+                     FontSize="11"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Grid.Column="1"
+                   Text="Clique p/ pular"
+                   FontSize="10.5"
+                   Foreground="{DynamicResource BrushTextDisabled}"
+                   VerticalAlignment="Center"
+                   IsVisible="{Binding IsLyricsTab}" />
+      </Grid>
+
+      <!-- Main Body: Synced Lyrics OR Queue -->
+      <Grid>
+        <!-- LYRICS VIEW (strictly bounded width = zero right clipping!) -->
+        <Grid IsVisible="{Binding IsLyricsTab}">
+          <ScrollViewer Name="LyricsScrollViewer"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="18,16,18,56">
+              <ItemsControl Name="LyricsItemsControl"
+                            ItemsSource="{Binding Lines}"
+                            HorizontalAlignment="Stretch"
+                            IsVisible="{Binding HasLyrics}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:LyricLineViewModel">
+                    <Button Classes="lyric-line"
+                            Classes.active="{Binding IsActive}"
+                            Classes.past="{Binding IsPast}"
+                            Command="{Binding SeekCommand}">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <Border Grid.Column="0"
+                                Width="2"
+                                CornerRadius="1"
+                                Background="{DynamicResource BrushAccent}"
+                                Margin="0,4,10,4"
+                                IsVisible="{Binding IsActive}" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding Text}"
+                                   MaxWidth="288"
+                                   HorizontalAlignment="Left"
+                                   TextWrapping="Wrap"
+                                   LineHeight="24" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Letra indisponível para esta faixa."
+                         FontSize="13"
+                         Foreground="{DynamicResource BrushTextMuted}"
+                         Margin="4,12,0,0"
+                         IsVisible="{Binding !HasLyrics}" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Soft Top & Bottom Edge Fades -->
+          <Border Height="22"
+                  VerticalAlignment="Top"
+                  Background="{DynamicResource BrushLyricsFadeTop}"
+                  IsHitTestVisible="False" />
+          <Border Height="28"
+                  VerticalAlignment="Bottom"
+                  Background="{DynamicResource BrushLyricsFadeBottom}"
+                  IsHitTestVisible="False" />
+
+          <!-- Floating "Voltar à letra" button -->
+          <Button Classes="gold-pill"
+                  Height="28"
+                  Padding="14,0"
+                  FontSize="11.5"
+                  Content="Voltar à letra"
+                  Command="{Binding ResumeAutoScrollCommand}"
+                  IsVisible="{Binding IsAutoScrollPaused}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Bottom"
+                  Margin="0,0,0,10" />
+        </Grid>
+
+        <!-- QUEUE VIEW -->
+        <ScrollViewer IsVisible="{Binding IsQueueTab}"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto"
+                      Padding="16,12,16,20">
+          <StackPanel Spacing="10">
+            <TextBlock Text="A SEGUIR"
+                       FontSize="10"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       LetterSpacing="1.2"
+                       Margin="4,0,0,2" />
+
+            <ItemsControl ItemsSource="{Binding UpNext}" IsVisible="{Binding HasUpNext}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:QueueTrackViewModel">
+                  <Button Classes="track-row"
+                          Height="48"
+                          Padding="6,0"
+                          Command="{Binding JumpCommand}">
+                    <Grid ColumnDefinitions="42,*,Auto">
+                      <controls:CoverArtControl Grid.Column="0"
+                                                Width="34"
+                                                Height="34"
+                                                HorizontalAlignment="Left"
+                                                ImageUrl="{Binding ArtworkUrl}"
+                                                StartHex="{Binding StartHex}"
+                                                EndHex="{Binding EndHex}"
+                                                Monogram="{Binding Monogram}"
+                                                MonogramFontSize="11"
+                                                ArtCornerRadius="3" />
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="{Binding Title}"
+                                   FontSize="13"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Artist}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="2"
+                                 Text="{Binding DurationFormatted}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource BrushTextMuted}"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="Fim da fila. Ative o modo repetir ou escolha outra playlist."
+                       FontSize="12.5"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       TextWrapping="Wrap"
+                       Margin="4,8"
+                       IsVisible="{Binding !HasUpNext}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+    </DockPanel>
+  </Border>
+</UserControl>

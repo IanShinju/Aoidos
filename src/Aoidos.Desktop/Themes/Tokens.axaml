@@ -1,0 +1,125 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Mineral Slate Surfaces -->
+  <Color x:Key="ColorCanvasBg">#0C0E11</Color>
+  <Color x:Key="ColorSidebarBg">#0F1216</Color>
+  <Color x:Key="ColorViewportBg">#11151A</Color>
+  <Color x:Key="ColorLyricsBg">#0E1115</Color>
+  <Color x:Key="ColorDockBg">#13171D</Color>
+  <Color x:Key="ColorCardBg">#161B22</Color>
+  <Color x:Key="ColorCardHoverBg">#1D232C</Color>
+  <Color x:Key="ColorCardPressedBg">#242B36</Color>
+  <Color x:Key="ColorOverlayBg">#181D25</Color>
+
+  <!-- Subtle Hairline Borders -->
+  <Color x:Key="ColorBorderSubtle">#1E242D</Color>
+  <Color x:Key="ColorBorderDefault">#2A323F</Color>
+  <Color x:Key="ColorBorderHover">#3B4657</Color>
+  <Color x:Key="ColorBorderFocus">#D4A574</Color>
+
+  <!-- Serene Typography Hierarchy (zero harsh pure white glare) -->
+  <Color x:Key="ColorTextPrimary">#E4E7EC</Color>
+  <Color x:Key="ColorTextSecondary">#9CA5B3</Color>
+  <Color x:Key="ColorTextMuted">#758090</Color>
+  <Color x:Key="ColorTextDisabled">#464E5C</Color>
+
+  <!-- Lyrics Hierarchy -->
+  <Color x:Key="ColorLyricActive">#EEF0F4</Color>
+  <Color x:Key="ColorLyricUpcoming">#8E98A8</Color>
+  <Color x:Key="ColorLyricPast">#586170</Color>
+
+  <!-- Complementary Calm Accents: Soft Warm Sand + Muted Sage Mist -->
+  <Color x:Key="ColorAccent">#D4A574</Color>
+  <Color x:Key="ColorAccentHover">#E0B88D</Color>
+  <Color x:Key="ColorAccentPressed">#BC8D5D</Color>
+  <Color x:Key="ColorAccentSoftBg">#20D4A574</Color>
+  <Color x:Key="ColorAccentGlow">#33D4A574</Color>
+  <Color x:Key="ColorOnAccent">#0C0E11</Color>
+  <Color x:Key="ColorSecondaryAccent">#7FA89B</Color>
+  <Color x:Key="ColorSecondarySoftBg">#207FA89B</Color>
+  <Color x:Key="ColorLikeActive">#7FA89B</Color>
+  <Color x:Key="ColorSuccess">#7FA89B</Color>
+  <Color x:Key="ColorDangerHover">#B85D63</Color>
+
+  <!-- Playback Dock High-Legibility Tokens -->
+  <Color x:Key="ColorPlayFabBg">#D4A574</Color>
+  <Color x:Key="ColorPlayFabBgHover">#E0B88D</Color>
+  <Color x:Key="ColorPlayFabBgPressed">#BC8D5D</Color>
+  <Color x:Key="ColorPlayFabIcon">#0C0E11</Color>
+  <Color x:Key="ColorControlIcon">#C4CCD8</Color>
+  <Color x:Key="ColorControlIconHover">#E4E7EC</Color>
+  <Color x:Key="ColorControlIconActive">#D4A574</Color>
+  <Color x:Key="ColorSliderTrack">#2F3846</Color>
+  <Color x:Key="ColorSliderFill">#D4A574</Color>
+  <Color x:Key="ColorSliderFillVolume">#7FA89B</Color>
+  <Color x:Key="ColorSliderThumb">#E4E7EC</Color>
+
+  <!-- Brushes -->
+  <SolidColorBrush x:Key="BrushCanvasBg" Color="{StaticResource ColorCanvasBg}" />
+  <SolidColorBrush x:Key="BrushSidebarBg" Color="{StaticResource ColorSidebarBg}" />
+  <SolidColorBrush x:Key="BrushViewportBg" Color="{StaticResource ColorViewportBg}" />
+  <SolidColorBrush x:Key="BrushLyricsBg" Color="{StaticResource ColorLyricsBg}" />
+  <SolidColorBrush x:Key="BrushDockBg" Color="{StaticResource ColorDockBg}" />
+  <SolidColorBrush x:Key="BrushCardBg" Color="{StaticResource ColorCardBg}" />
+  <SolidColorBrush x:Key="BrushCardHoverBg" Color="{StaticResource ColorCardHoverBg}" />
+  <SolidColorBrush x:Key="BrushCardPressedBg" Color="{StaticResource ColorCardPressedBg}" />
+  <SolidColorBrush x:Key="BrushOverlayBg" Color="{StaticResource ColorOverlayBg}" />
+
+  <SolidColorBrush x:Key="BrushBorderSubtle" Color="{StaticResource ColorBorderSubtle}" />
+  <SolidColorBrush x:Key="BrushBorderDefault" Color="{StaticResource ColorBorderDefault}" />
+  <SolidColorBrush x:Key="BrushBorderHover" Color="{StaticResource ColorBorderHover}" />
+  <SolidColorBrush x:Key="BrushBorderFocus" Color="{StaticResource ColorBorderFocus}" />
+
+  <SolidColorBrush x:Key="BrushTextPrimary" Color="{StaticResource ColorTextPrimary}" />
+  <SolidColorBrush x:Key="BrushTextSecondary" Color="{StaticResource ColorTextSecondary}" />
+  <SolidColorBrush x:Key="BrushTextMuted" Color="{StaticResource ColorTextMuted}" />
+  <SolidColorBrush x:Key="BrushTextDisabled" Color="{StaticResource ColorTextDisabled}" />
+
+  <SolidColorBrush x:Key="BrushLyricActive" Color="{StaticResource ColorLyricActive}" />
+  <SolidColorBrush x:Key="BrushLyricUpcoming" Color="{StaticResource ColorLyricUpcoming}" />
+  <SolidColorBrush x:Key="BrushLyricPast" Color="{StaticResource ColorLyricPast}" />
+
+  <SolidColorBrush x:Key="BrushAccent" Color="{StaticResource ColorAccent}" />
+  <SolidColorBrush x:Key="BrushAccentHover" Color="{StaticResource ColorAccentHover}" />
+  <SolidColorBrush x:Key="BrushAccentPressed" Color="{StaticResource ColorAccentPressed}" />
+  <SolidColorBrush x:Key="BrushAccentSoftBg" Color="{StaticResource ColorAccentSoftBg}" />
+  <SolidColorBrush x:Key="BrushAccentGlow" Color="{StaticResource ColorAccentGlow}" />
+  <SolidColorBrush x:Key="BrushOnAccent" Color="{StaticResource ColorOnAccent}" />
+  <SolidColorBrush x:Key="BrushSecondaryAccent" Color="{StaticResource ColorSecondaryAccent}" />
+  <SolidColorBrush x:Key="BrushSecondarySoftBg" Color="{StaticResource ColorSecondarySoftBg}" />
+  <SolidColorBrush x:Key="BrushLikeActive" Color="{StaticResource ColorLikeActive}" />
+  <SolidColorBrush x:Key="BrushSuccess" Color="{StaticResource ColorSuccess}" />
+  <SolidColorBrush x:Key="BrushDangerHover" Color="{StaticResource ColorDangerHover}" />
+
+  <SolidColorBrush x:Key="BrushPlayFabBg" Color="{StaticResource ColorPlayFabBg}" />
+  <SolidColorBrush x:Key="BrushPlayFabBgHover" Color="{StaticResource ColorPlayFabBgHover}" />
+  <SolidColorBrush x:Key="BrushPlayFabBgPressed" Color="{StaticResource ColorPlayFabBgPressed}" />
+  <SolidColorBrush x:Key="BrushPlayFabIcon" Color="{StaticResource ColorPlayFabIcon}" />
+  <SolidColorBrush x:Key="BrushControlIcon" Color="{StaticResource ColorControlIcon}" />
+  <SolidColorBrush x:Key="BrushControlIconHover" Color="{StaticResource ColorControlIconHover}" />
+  <SolidColorBrush x:Key="BrushControlIconActive" Color="{StaticResource ColorControlIconActive}" />
+  <SolidColorBrush x:Key="BrushSliderTrack" Color="{StaticResource ColorSliderTrack}" />
+  <SolidColorBrush x:Key="BrushSliderFill" Color="{StaticResource ColorSliderFill}" />
+  <SolidColorBrush x:Key="BrushSliderFillVolume" Color="{StaticResource ColorSliderFillVolume}" />
+  <SolidColorBrush x:Key="BrushSliderThumb" Color="{StaticResource ColorSliderThumb}" />
+
+  <!-- Soft Lyrics Top & Bottom Edge Fades (matched to #0E1115) -->
+  <LinearGradientBrush x:Key="BrushLyricsFadeTop" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#FF0E1115" Offset="0" />
+    <GradientStop Color="#000E1115" Offset="1" />
+  </LinearGradientBrush>
+
+  <LinearGradientBrush x:Key="BrushLyricsFadeBottom" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#000E1115" Offset="0" />
+    <GradientStop Color="#FF0E1115" Offset="1" />
+  </LinearGradientBrush>
+
+  <!-- Crisp Architectural Corner Radii -->
+  <CornerRadius x:Key="RadiusXs">2</CornerRadius>
+  <CornerRadius x:Key="RadiusSm">3</CornerRadius>
+  <CornerRadius x:Key="RadiusMd">4</CornerRadius>
+  <CornerRadius x:Key="RadiusLg">6</CornerRadius>
+  <CornerRadius x:Key="RadiusDot">999</CornerRadius>
+
+</ResourceDictionary>

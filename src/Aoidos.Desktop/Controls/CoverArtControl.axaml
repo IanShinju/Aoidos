@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Aoidos.Desktop.Controls.CoverArtControl">
+  <Border Name="RootBorder"
+          ClipToBounds="True"
+          BorderBrush="#16FFFFFF"
+          BorderThickness="1">
+    <Grid>
+      <!-- Subtle decorative concentric acoustic line -->
+      <Ellipse Width="120"
+               Height="120"
+               HorizontalAlignment="Right"
+               VerticalAlignment="Bottom"
+               Margin="0,0,-36,-36"
+               Stroke="#12FFFFFF"
+               StrokeThickness="1"
+               IsHitTestVisible="False" />
+
+      <!-- Crisp center spark icon or monogram fallback -->
+      <PathIcon Name="LikedGlyph"
+                Data="{StaticResource IconSparkFilled}"
+                Foreground="{DynamicResource BrushLikeActive}"
+                Width="22"
+                Height="22"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsVisible="False" />
+
+      <TextBlock Name="MonogramText"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 FontWeight="SemiBold"
+                 Foreground="#DCE2EC"
+                 LetterSpacing="1" />
+
+      <!-- Real YouTube Music album/single cover (fades in smoothly when loaded) -->
+      <Image Name="ArtworkImage"
+             Stretch="UniformToFill"
+             Opacity="0"
+             IsVisible="False">
+        <Image.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Opacity" Duration="0:0:0.20" Easing="CubicEaseOut" />
+          </Transitions>
+        </Image.Transitions>
+      </Image>
+    </Grid>
+  </Border>
+</UserControl>
