@@ -20,6 +20,7 @@ public partial class App : Application
     private MainWindow? _mainWindow;
     private MiniPlayerWindow? _miniPlayer;
     private TrayIcon? _trayIcon;
+    private RegisteredWaitHandle? _activateRegistration;
 
     public override void Initialize()
     {
@@ -50,8 +51,19 @@ public partial class App : Application
             desktop.MainWindow = _mainWindow;
             SetupSystemTray(desktop, audio);
 
+            if (Program.ActivateWaitHandle is not null)
+            {
+                _activateRegistration = ThreadPool.RegisterWaitForSingleObject(
+                    Program.ActivateWaitHandle,
+                    (_, _) => Dispatcher.UIThread.Post(BringActiveWindowToFront),
+                    state: null,
+                    millisecondsTimeOutInterval: -1,
+                    executeOnlyOnce: false);
+            }
+
             desktop.ShutdownRequested += (_, _) =>
             {
+                _activateRegistration?.Unregister(null);
                 _trayIcon?.Dispose();
                 _miniPlayer?.Close();
                 _mainViewModel?.Dispose();
@@ -125,6 +137,17 @@ public partial class App : Application
         {
             // Graceful fallback on headless/non-tray environments
         }
+    }
+
+    private void BringActiveWindowToFront()
+    {
+        if (_miniPlayer is { IsVisible: true })
+        {
+            _miniPlayer.Activate();
+            return;
+        }
+
+        RestoreMainWindow();
     }
 
     private void RestoreMainWindow()

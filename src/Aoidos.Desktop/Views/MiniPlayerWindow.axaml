@@ -8,7 +8,11 @@
         Icon="avares://Aoidos/Assets/aoidos.ico"
         Width="376"
         Height="104"
-        CanResize="False"
+        MinWidth="248"
+        MinHeight="68"
+        MaxWidth="520"
+        MaxHeight="136"
+        CanResize="True"
         Topmost="True"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterScreen"
@@ -23,70 +27,43 @@
           CornerRadius="4">
     <Grid RowDefinitions="*,3">
 
-      <Grid Grid.Row="0" ColumnDefinitions="76,*,Auto" Margin="12,0,10,0" VerticalAlignment="Center">
-        <!-- Cover Art -->
-        <controls:CoverArtControl Grid.Column="0"
-                                  Width="66"
-                                  Height="66"
-                                  HorizontalAlignment="Left"
-                                  ImageUrl="{Binding PlayerBar.CoverImageUrl}"
-                                  StartHex="{Binding PlayerBar.CoverStartHex}"
-                                  EndHex="{Binding PlayerBar.CoverEndHex}"
-                                  Monogram="{Binding PlayerBar.CoverMonogram}"
-                                  MonogramFontSize="18"
-                                  ArtCornerRadius="4" />
+      <!-- ADAPTIVE BODY -->
+      <Grid Grid.Row="0" Margin="10,0,10,0" VerticalAlignment="Center">
 
-        <!-- Title, Artist & Live Active Lyric Line -->
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Margin="0,0,8,0">
-          <TextBlock Text="{Binding PlayerBar.TrackTitle}"
-                     FontSize="13.5"
-                     FontWeight="SemiBold"
-                     Foreground="{DynamicResource BrushTextPrimary}"
-                     TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding PlayerBar.TrackArtist}"
-                     FontSize="11.5"
-                     Foreground="{DynamicResource BrushTextSecondary}"
-                     TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding LyricsPanel.ActiveLyricText}"
-                     FontSize="11"
-                     FontWeight="Medium"
-                     Foreground="{DynamicResource BrushAccent}"
-                     TextTrimming="CharacterEllipsis"
-                     Margin="0,3,0,0"
-                     IsVisible="{Binding LyricsPanel.ActiveLyricText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        </StackPanel>
+        <!-- COMPACT MODE (Width < 315 or Height < 86): Cover + Prev/Play/Next + Expand/Close ONLY -->
+        <Grid Name="CompactLayout"
+              ColumnDefinitions="Auto,*,Auto"
+              IsVisible="False"
+              VerticalAlignment="Center">
+          <controls:CoverArtControl Grid.Column="0"
+                                    Width="44"
+                                    Height="44"
+                                    HorizontalAlignment="Left"
+                                    ImageUrl="{Binding PlayerBar.CoverImageUrl}"
+                                    StartHex="{Binding PlayerBar.CoverStartHex}"
+                                    EndHex="{Binding PlayerBar.CoverEndHex}"
+                                    Monogram="{Binding PlayerBar.CoverMonogram}"
+                                    MonogramFontSize="13"
+                                    ArtCornerRadius="3" />
 
-        <!-- Transport & Window Actions -->
-        <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="6">
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="2">
-            <Button Classes="icon-btn"
-                    Width="22"
-                    Height="22"
-                    Click="OnExpandClick"
-                    ToolTip.Tip="Voltar para janela principal">
-              <PathIcon Data="{StaticResource IconExpand}" Width="11" Height="11" />
-            </Button>
-            <Button Classes="icon-btn"
-                    Width="22"
-                    Height="22"
-                    Click="OnCloseMiniClick"
-                    ToolTip.Tip="Fechar mini-player">
-              <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
-            </Button>
-          </StackPanel>
-
-          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <StackPanel Grid.Column="1"
+                      Orientation="Horizontal"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Spacing="6">
             <Button Classes="icon-btn"
                     Width="28"
                     Height="28"
-                    Command="{Binding PlayerBar.PreviousCommand}">
+                    Command="{Binding PlayerBar.PreviousCommand}"
+                    ToolTip.Tip="Anterior">
               <PathIcon Data="{StaticResource IconPrevious}" Width="14" Height="14" />
             </Button>
 
             <Button Classes="primary-play-fab"
                     Width="32"
                     Height="32"
-                    Command="{Binding PlayerBar.TogglePlayPauseCommand}">
+                    Command="{Binding PlayerBar.TogglePlayPauseCommand}"
+                    ToolTip.Tip="Reproduzir / Pausar">
               <Panel>
                 <PathIcon Data="{StaticResource IconPlay}"
                           Width="13"
@@ -105,11 +82,127 @@
             <Button Classes="icon-btn"
                     Width="28"
                     Height="28"
-                    Command="{Binding PlayerBar.NextCommand}">
+                    Command="{Binding PlayerBar.NextCommand}"
+                    ToolTip.Tip="Próxima">
               <PathIcon Data="{StaticResource IconNext}" Width="14" Height="14" />
             </Button>
           </StackPanel>
-        </StackPanel>
+
+          <StackPanel Grid.Column="2"
+                      Orientation="Horizontal"
+                      VerticalAlignment="Center"
+                      Spacing="2">
+            <Button Classes="icon-btn"
+                    Width="24"
+                    Height="24"
+                    Click="OnExpandClick"
+                    ToolTip.Tip="Voltar ao player completo">
+              <PathIcon Data="{StaticResource IconExpand}" Width="12" Height="12" />
+            </Button>
+            <Button Classes="icon-btn"
+                    Width="24"
+                    Height="24"
+                    Click="OnCloseMiniClick"
+                    ToolTip.Tip="Fechar mini-player">
+              <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
+            </Button>
+          </StackPanel>
+        </Grid>
+
+        <!-- STANDARD / EXPANDED MINI MODE -->
+        <Grid Name="StandardLayout"
+              ColumnDefinitions="Auto,*,Auto"
+              VerticalAlignment="Center">
+          <controls:CoverArtControl Name="StandardCover"
+                                    Grid.Column="0"
+                                    Width="66"
+                                    Height="66"
+                                    Margin="0,0,12,0"
+                                    HorizontalAlignment="Left"
+                                    ImageUrl="{Binding PlayerBar.CoverImageUrl}"
+                                    StartHex="{Binding PlayerBar.CoverStartHex}"
+                                    EndHex="{Binding PlayerBar.CoverEndHex}"
+                                    Monogram="{Binding PlayerBar.CoverMonogram}"
+                                    MonogramFontSize="18"
+                                    ArtCornerRadius="4" />
+
+          <!-- Title, Artist & Optional Live Active Lyric Line -->
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Margin="0,0,8,0">
+            <TextBlock Text="{Binding PlayerBar.TrackTitle}"
+                       FontSize="13.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding PlayerBar.TrackArtist}"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Name="MiniLyricLine"
+                       Text="{Binding LyricsPanel.ActiveLyricText}"
+                       FontSize="11"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushAccent}"
+                       TextTrimming="CharacterEllipsis"
+                       Margin="0,3,0,0"
+                       IsVisible="{Binding LyricsPanel.ActiveLyricText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+
+          <!-- Transport & Window Actions -->
+          <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="6">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="2">
+              <Button Classes="icon-btn"
+                      Width="22"
+                      Height="22"
+                      Click="OnExpandClick"
+                      ToolTip.Tip="Voltar ao player completo">
+                <PathIcon Data="{StaticResource IconExpand}" Width="11" Height="11" />
+              </Button>
+              <Button Classes="icon-btn"
+                      Width="22"
+                      Height="22"
+                      Click="OnCloseMiniClick"
+                      ToolTip.Tip="Fechar mini-player">
+                <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+              </Button>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="icon-btn"
+                      Width="28"
+                      Height="28"
+                      Command="{Binding PlayerBar.PreviousCommand}">
+                <PathIcon Data="{StaticResource IconPrevious}" Width="14" Height="14" />
+              </Button>
+
+              <Button Classes="primary-play-fab"
+                      Width="32"
+                      Height="32"
+                      Command="{Binding PlayerBar.TogglePlayPauseCommand}">
+                <Panel>
+                  <PathIcon Data="{StaticResource IconPlay}"
+                            Width="13"
+                            Height="13"
+                            Margin="2,0,0,0"
+                            Foreground="{DynamicResource BrushPlayFabIcon}"
+                            IsVisible="{Binding !PlayerBar.IsPlaying}" />
+                  <PathIcon Data="{StaticResource IconPause}"
+                            Width="13"
+                            Height="13"
+                            Foreground="{DynamicResource BrushPlayFabIcon}"
+                            IsVisible="{Binding PlayerBar.IsPlaying}" />
+                </Panel>
+              </Button>
+
+              <Button Classes="icon-btn"
+                      Width="28"
+                      Height="28"
+                      Command="{Binding PlayerBar.NextCommand}">
+                <PathIcon Data="{StaticResource IconNext}" Width="14" Height="14" />
+              </Button>
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+
       </Grid>
 
       <!-- Bottom Slim Progress Bar -->

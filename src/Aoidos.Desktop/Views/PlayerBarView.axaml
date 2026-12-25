@@ -197,24 +197,6 @@
         </Button>
 
         <Button Classes="icon-btn"
-                Classes.active="{Binding IsLyricsActive}"
-                Width="30"
-                Height="30"
-                Command="{Binding ToggleLyricsCommand}"
-                ToolTip.Tip="Mostrar / recolher Letras">
-          <PathIcon Data="{StaticResource IconLyrics}" Width="15" Height="15" />
-        </Button>
-
-        <Button Classes="icon-btn"
-                Classes.active="{Binding IsQueueActive}"
-                Width="30"
-                Height="30"
-                Command="{Binding ToggleQueueCommand}"
-                ToolTip.Tip="Fila de reprodução">
-          <PathIcon Data="{StaticResource IconQueue}" Width="15" Height="15" />
-        </Button>
-
-        <Button Classes="icon-btn"
                 Width="28"
                 Height="28"
                 Margin="4,0,0,0"
