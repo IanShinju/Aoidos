@@ -8,7 +8,7 @@
 
 *No browser. No Electron. No WebView. Unifies YouTube Music, Spotify, Local Offline Libraries, and Free/Open Audius in ~46 MB of RAM.*
 
-### [Download Latest Release (`Aoidos-Setup-win-x64.exe`)](https://github.com/IanShinju/Aoidos/releases/latest)
+### [Visit Website](https://ianshinju.github.io/Aoidos/) · [Download Latest Release (`Aoidos-Setup-win-x64.exe`)](https://github.com/IanShinju/Aoidos/releases/latest)
 *No Git or developer tools needed — just download **`Aoidos-Setup-win-x64.exe`**, double-click to install, and enjoy.*
 
 </div>

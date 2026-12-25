@@ -35,6 +35,7 @@ public sealed class UserPreferences
     public bool EnableDiscordRpc { get; set; } = true;
     public string DiscordApplicationId { get; set; } = string.Empty;
     public string DismissedUpdateVersion { get; set; } = string.Empty;
+    public bool HasCompletedOnboarding { get; set; }
     public string ActiveSourceId { get; set; } = "unified";
     public string SpotifyClientId { get; set; } = string.Empty;
     public List<string> LocalMusicFolders { get; set; } = [];

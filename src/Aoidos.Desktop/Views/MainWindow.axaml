@@ -525,14 +525,18 @@
               <TextBlock Text="Atualizações" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
               <TextBlock Text="{Binding UpdateSubtitle}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
             </StackPanel>
-            <Button Grid.Column="1"
-                    Classes="ghost-pill"
-                    Height="30"
-                    Padding="12,0"
-                    FontSize="12"
-                    Content="Ver novidades"
-                    Command="{Binding OpenUpdateWindowCommand}"
-                    VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="text-link"
+                      FontSize="12"
+                      Content="Guia inicial"
+                      Command="{Binding OpenOnboardingWindowCommand}" />
+              <Button Classes="ghost-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="Ver novidades"
+                      Command="{Binding OpenUpdateWindowCommand}" />
+            </StackPanel>
           </Grid>
 
           <!-- Status / Feedback -->

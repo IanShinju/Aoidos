@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aoidos — Native, Ultra-Lightweight Desktop Music Player</title>
+  <meta name="description" content="Your music from Spotify, YouTube Music, and local files in one quiet native desktop app (~46 MB RAM). Zero browser, zero Electron, 100% free & open source." />
+  <meta property="og:title" content="Aoidos — Native Desktop Music Player" />
+  <meta property="og:description" content="Spotify, YouTube Music, and local files unified in one ~46 MB native desktop app with always-visible lyrics and Discord Rich Presence." />
+  <meta property="og:image" content="https://ianshinju.github.io/Aoidos/assets/preview-main.jpg" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="assets/aoidos-logo.svg" />
+  <link rel="apple-touch-icon" href="assets/aoidos-icon-256.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0C0E11;
+      --surface: #11151A;
+      --surface-2: #161B22;
+      --border: #1E242D;
+      --border-strong: #2A323F;
+      --text: #E4E7EC;
+      --text-2: #9CA5B3;
+      --muted: #758090;
+      --accent: #D4A574;
+      --accent-hover: #E0B88D;
+      --accent-soft: rgba(212, 165, 116, 0.12);
+      --accent-border: rgba(212, 165, 116, 0.34);
+      --sage: #7FA89B;
+      --sage-soft: rgba(127, 168, 155, 0.14);
+      --spotify: #6BBF8E;
+      --radius: 4px;
+      --max-w: 1080px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--text); }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background:
+        radial-gradient(900px 420px at 50% -120px, rgba(212, 165, 116, 0.08), transparent 65%),
+        radial-gradient(640px 380px at 85% 18%, rgba(127, 168, 155, 0.05), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background: rgba(12, 14, 17, 0.84);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.24em;
+      color: var(--text);
+    }
+
+    .brand img {
+      width: 28px;
+      height: 28px;
+      display: block;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 13.5px;
+      color: var(--text-2);
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .lang-toggle button {
+      appearance: none;
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      padding: 6px 9px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .lang-toggle button.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: var(--radius);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease, color 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #0C0E11;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: #3B4657;
+    }
+
+    .btn-sm { height: 34px; padding: 0 14px; font-size: 12.5px; }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 44px;
+      text-align: center;
+    }
+
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--surface);
+      font-size: 12px;
+      color: var(--text-2);
+      margin-bottom: 24px;
+    }
+
+    .version-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--sage);
+    }
+
+    .hero h1 {
+      font-size: clamp(2.1rem, 4.6vw, 3.35rem);
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      max-width: 760px;
+      margin: 0 auto 18px;
+    }
+
+    .hero h1 span { color: var(--accent); }
+
+    .hero p.lead {
+      font-size: clamp(1rem, 1.8vw, 1.12rem);
+      color: var(--text-2);
+      max-width: 610px;
+      margin: 0 auto 30px;
+    }
+
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .hero-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 48px;
+    }
+
+    /* Window Showcase */
+    .showcase {
+      position: relative;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    .window-frame {
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: #0B0D10;
+      overflow: hidden;
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(212, 165, 116, 0.06);
+    }
+
+    .window-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .metric {
+      padding: 16px 18px;
+      text-align: left;
+      border-right: 1px solid var(--border);
+    }
+
+    .metric:last-child { border-right: 0; }
+
+    .metric-val {
+      font-size: 1.15rem;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .metric-val.accent { color: var(--accent); }
+    .metric-val.sage { color: var(--sage); }
+
+    .metric-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Sections */
+    section {
+      padding: 76px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .section-kicker {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+
+    .section-title {
+      font-size: clamp(1.55rem, 3vw, 2.15rem);
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      margin-bottom: 12px;
+    }
+
+    .section-sub {
+      font-size: 15px;
+      color: var(--text-2);
+      max-width: 600px;
+      margin-bottom: 36px;
+    }
+
+    /* Unified Split */
+    .split {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 36px;
+      align-items: center;
+    }
+
+    .split-frame {
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--surface);
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+    }
+
+    .split-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Editorial Feature List (no bloated card soup) */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-top: 1px solid var(--border);
+      border-left: 1px solid var(--border);
+    }
+
+    .feature-item {
+      padding: 26px 24px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: rgba(17, 21, 26, 0.5);
+    }
+
+    .feature-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--sage);
+      margin-bottom: 10px;
+    }
+
+    .feature-item h3 {
+      font-size: 15.5px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .feature-item p {
+      font-size: 13.5px;
+      color: var(--text-2);
+      line-height: 1.55;
+    }
+
+    /* RAM Bars */
+    .ram-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 28px;
+    }
+
+    .ram-row {
+      display: grid;
+      grid-template-columns: 220px 1fr 96px;
+      align-items: center;
+      gap: 16px;
+      padding: 11px 0;
+      border-bottom: 1px solid rgba(30, 36, 45, 0.7);
+    }
+
+    .ram-row:last-child { border-bottom: 0; }
+
+    .ram-name {
+      font-size: 13.5px;
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ram-row.highlight .ram-name {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .ram-track {
+      height: 10px;
+      background: #1A2029;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .ram-fill {
+      height: 100%;
+      border-radius: 2px;
+      background: #333E4F;
+    }
+
+    .ram-row.highlight .ram-fill {
+      background: linear-gradient(90deg, var(--accent), var(--sage));
+    }
+
+    .ram-val {
+      text-align: right;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+
+    .ram-row.highlight .ram-val {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .ram-note {
+      margin-top: 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Install Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+
+    .step-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 3px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+
+    .step-box h3 {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .step-box p {
+      font-size: 13.5px;
+      color: var(--text-2);
+    }
+
+    .smartscreen-note {
+      margin-top: 18px;
+      padding: 14px 18px;
+      border: 1px solid var(--border);
+      border-left: 2px solid var(--accent);
+      border-radius: var(--radius);
+      background: var(--surface);
+      font-size: 13px;
+      color: var(--text-2);
+    }
+
+    .smartscreen-note strong { color: var(--text); }
+
+    /* Myth Closing */
+    .myth {
+      text-align: center;
+      padding: 68px 0;
+    }
+
+    .myth img {
+      width: 44px;
+      height: 44px;
+      margin-bottom: 16px;
+    }
+
+    .myth blockquote {
+      font-size: clamp(1.05rem, 2.2vw, 1.35rem);
+      font-weight: 500;
+      color: var(--text);
+      max-width: 660px;
+      margin: 0 auto 14px;
+      line-height: 1.5;
+    }
+
+    .myth p {
+      font-size: 13.5px;
+      color: var(--muted);
+      max-width: 560px;
+      margin: 0 auto 28px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 18px;
+    }
+
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 860px) {
+      .nav-links { display: none; }
+      .metrics-strip { grid-template-columns: repeat(2, 1fr); }
+      .metric { border-bottom: 1px solid var(--border); }
+      .split { grid-template-columns: 1fr; }
+      .feature-grid { grid-template-columns: 1fr; }
+      .steps-grid { grid-template-columns: 1fr; }
+      .ram-row { grid-template-columns: 140px 1fr 74px; gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <img src="assets/aoidos-logo.svg" alt="Aoidos logo" />
+        <span>AOIDOS</span>
+      </a>
+
+      <nav class="nav-links">
+        <a href="#features" data-i18n="nav_features">Features</a>
+        <a href="#memory" data-i18n="nav_memory">Efficiency</a>
+        <a href="#install" data-i18n="nav_install">How to install</a>
+        <a href="https://github.com/IanShinju/Aoidos" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-right">
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button id="btn-pt" type="button" onclick="setLang('pt')">PT</button>
+          <button id="btn-en" type="button" onclick="setLang('en')">EN</button>
+        </div>
+        <a class="btn btn-primary btn-sm"
+           href="https://github.com/IanShinju/Aoidos/releases/latest/download/Aoidos-Setup-win-x64.exe"
+           data-i18n="nav_download">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <div class="container hero">
+      <div class="version-pill">
+        <span class="version-dot"></span>
+        <span id="release-tag">v0.7.0</span>
+        <span>·</span>
+        <span data-i18n="hero_pill">Free &amp; Open Source · Windows, Linux &amp; macOS</span>
+      </div>
+
+      <h1 data-i18n-html="hero_title">Your music. One <span>quiet native</span> app.</h1>
+
+      <p class="lead" data-i18n="hero_lead">
+        Bring Spotify, YouTube Music, and local audio files together in a fast native desktop player — using ~46 MB of RAM, with zero browser tabs and zero Electron overhead.
+      </p>
+
+      <div class="hero-actions">
+        <a class="btn btn-primary"
+           href="https://github.com/IanShinju/Aoidos/releases/latest/download/Aoidos-Setup-win-x64.exe">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span data-i18n="cta_win">Download for Windows (Setup .exe)</span>
+        </a>
+        <a class="btn btn-ghost"
+           href="https://github.com/IanShinju/Aoidos/releases/latest"
+           target="_blank" rel="noopener"
+           data-i18n="cta_all">Portable ZIP · Linux · macOS</a>
+      </div>
+
+      <div class="hero-meta" data-i18n="hero_meta">
+        No admin rights needed · Per-user installer · 100% free (MIT License)
+      </div>
+
+      <div class="showcase">
+        <div class="window-frame">
+          <img src="assets/preview-main.jpg" alt="Aoidos desktop player showing unified music feed and live synced lyrics" />
+          <div class="metrics-strip">
+            <div class="metric">
+              <div class="metric-val accent">~46 MB</div>
+              <div class="metric-label" data-i18n="m_ram">Working Set RAM (~21 MB private)</div>
+            </div>
+            <div class="metric">
+              <div class="metric-val sage">Spotify + YT</div>
+              <div class="metric-label" data-i18n="m_hub">Unified playlists, likes &amp; feed</div>
+            </div>
+            <div class="metric">
+              <div class="metric-val">0 MB</div>
+              <div class="metric-label" data-i18n="m_browser">Chromium / Electron bloat</div>
+            </div>
+            <div class="metric">
+              <div class="metric-val">Discord RPC</div>
+              <div class="metric-label" data-i18n="m_discord">Built-in live listening status</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unified Hub Showcase -->
+    <section id="features">
+      <div class="container">
+        <div class="split" style="margin-bottom: 52px;">
+          <div>
+            <div class="section-kicker" data-i18n="hub_kicker">Unified Hub</div>
+            <h2 class="section-title" data-i18n="hub_title">All your music, without juggling apps.</h2>
+            <p class="section-sub" style="margin-bottom: 18px;" data-i18n="hub_desc">
+              Connect YouTube Music, Spotify, or both in one click. Every track shows a subtle origin badge while sharing one calm queue, live synced lyrics, local disk caching, and full pagination for playlists with hundreds of songs.
+            </p>
+            <p style="font-size: 13.5px; color: var(--muted);" data-i18n="hub_extra">
+              Don't pay for a streaming plan? Browse free tracks via Audius or point Aoidos at your local MP3 / FLAC folders — completely offline.
+            </p>
+          </div>
+          <div class="split-frame">
+            <img src="assets/preview-unified.png" alt="Unified likes and playlists showing Spotify and YouTube Music tracks together" />
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-item">
+            <span class="feature-tag" data-i18n="f1_tag">Playback</span>
+            <h3 data-i18n="f1_title">4-Layer Audio Redundancy</h3>
+            <p data-i18n="f1_desc">Local files, encrypted disk cache, high-quality Opus/AAC streams, and open Audius fallback — so tracks keep playing reliably.</p>
+          </div>
+          <div class="feature-item">
+            <span class="feature-tag" data-i18n="f2_tag">Lyrics</span>
+            <h3 data-i18n="f2_title">Always-Visible Synced Lyrics</h3>
+            <p data-i18n="f2_desc">Clean right-hand panel that tracks the active line smoothly and lets you click any verse to jump straight to that moment.</p>
+          </div>
+          <div class="feature-item">
+            <span class="feature-tag" data-i18n="f3_tag">Custom Playlists</span>
+            <h3 data-i18n="f3_title">Create, Import &amp; Reorder</h3>
+            <p data-i18n="f3_desc">Paste a Spotify or YouTube link, paste a custom cover with Ctrl+V, and drag playlists directly in the sidebar to arrange them your way.</p>
+          </div>
+          <div class="feature-item">
+            <span class="feature-tag" data-i18n="f4_tag">Desktop Native</span>
+            <h3 data-i18n="f4_title">Adaptive Mini-Player &amp; Tray</h3>
+            <p data-i18n="f4_desc">Resize the floating mini-player down to a compact cover + controls strip, hide to system tray, and control playback with hardware media keys.</p>
+          </div>
+          <div class="feature-item">
+            <span class="feature-tag" data-i18n="f5_tag">Presence</span>
+            <h3 data-i18n="f5_title">Built-in Discord Rich Presence</h3>
+            <p data-i18n="f5_desc">Shows "Listening to Aoidos" with live album art and synced progress bar over native IPC — zero extra plugins or setup needed.</p>
+          </div>
+          <div class="feature-item">
+            <span class="feature-tag" data-i18n="f6_tag">Respectful</span>
+            <h3 data-i18n="f6_title">Optional Updates &amp; Zero Telemetry</h3>
+            <p data-i18n="f6_desc">Sessions stay encrypted locally on your PC. When a new release drops, a clean changelog window lets you choose whether to update — never forced.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Memory Efficiency -->
+    <section id="memory">
+      <div class="container">
+        <div class="section-kicker" data-i18n="ram_kicker">Measured Efficiency</div>
+        <h2 class="section-title" data-i18n="ram_title">Keep your RAM for games and work, not a music tab.</h2>
+        <p class="section-sub" data-i18n="ram_sub">
+          Built in native C# (.NET 8) + Avalonia UI with software rendering, virtualized track lists, and LRU artwork caching — cutting memory by ~85–90% compared to browser players.
+        </p>
+
+        <div class="ram-panel">
+          <div class="ram-row">
+            <div class="ram-name">Google Chrome (YT Music)</div>
+            <div class="ram-track"><div class="ram-fill" style="width: 100%;"></div></div>
+            <div class="ram-val">~550 MB</div>
+          </div>
+          <div class="ram-row">
+            <div class="ram-name">Opera GX (YT Music)</div>
+            <div class="ram-track"><div class="ram-fill" style="width: 94%;"></div></div>
+            <div class="ram-val">~520 MB</div>
+          </div>
+          <div class="ram-row">
+            <div class="ram-name">Microsoft Edge (YT Music)</div>
+            <div class="ram-track"><div class="ram-fill" style="width: 87%;"></div></div>
+            <div class="ram-val">~480 MB</div>
+          </div>
+          <div class="ram-row">
+            <div class="ram-name">Brave (YT Music)</div>
+            <div class="ram-track"><div class="ram-fill" style="width: 82%;"></div></div>
+            <div class="ram-val">~450 MB</div>
+          </div>
+          <div class="ram-row">
+            <div class="ram-name">Electron / WebView Apps</div>
+            <div class="ram-track"><div class="ram-fill" style="width: 69%;"></div></div>
+            <div class="ram-val">~380 MB</div>
+          </div>
+          <div class="ram-row highlight">
+            <div class="ram-name">Aoidos (Native .NET 8)</div>
+            <div class="ram-track"><div class="ram-fill" style="width: 9%;"></div></div>
+            <div class="ram-val">~46 MB</div>
+          </div>
+          <p class="ram-note" data-i18n="ram_note">
+            Real Windows 11 measurement while actively playing music (~21 MB private working set in Task Manager, ~46 MB total working set).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- How to Install -->
+    <section id="install">
+      <div class="container">
+        <div class="section-kicker" data-i18n="inst_kicker">Quick Setup</div>
+        <h2 class="section-title" data-i18n="inst_title">Up and listening in under a minute.</h2>
+        <p class="section-sub" data-i18n="inst_sub">
+          No Git, no command line, no developer keys. Just run the installer and follow the quick welcome guide inside the app.
+        </p>
+
+        <div class="steps-grid">
+          <div class="step-box">
+            <div class="step-num">1</div>
+            <h3 data-i18n="s1_title">Download the installer</h3>
+            <p data-i18n="s1_desc">Grab Aoidos-Setup-win-x64.exe from the button above. It installs cleanly for your user account and creates Start Menu &amp; Desktop shortcuts.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">2</div>
+            <h3 data-i18n="s2_title">Connect in 1 click</h3>
+            <p data-i18n="s2_desc">On first launch, Aoidos guides you through signing in to YouTube Music and/or Spotify (or adding a local music folder) in seconds.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">3</div>
+            <h3 data-i18n="s3_title">Press play</h3>
+            <p data-i18n="s3_desc">Your playlists, liked songs, synced lyrics, and Discord status are ready immediately — with optional 1-click updates whenever new versions drop.</p>
+          </div>
+        </div>
+
+        <div class="smartscreen-note" data-i18n-html="smartscreen">
+          <strong>Windows SmartScreen note:</strong> Because Aoidos is a free, independent open-source project without a paid code-signing certificate, Windows may show a blue "Windows protected your PC" dialog on first run. Click <strong>More info → Run anyway</strong>. Full source code is publicly auditable on GitHub.
+        </div>
+      </div>
+    </section>
+
+    <!-- Myth / Closing -->
+    <section class="myth">
+      <div class="container">
+        <img src="assets/aoidos-logo.svg" alt="Aoidos emblem" />
+        <blockquote data-i18n="myth_quote">
+          “In ancient Greece, the Aoidoi were wandering singers who carried song freely from place to place — never owned by a single hall.”
+        </blockquote>
+        <p data-i18n="myth_sub">
+          Aoidos brings that same spirit to your desktop: calm, lightweight, open source, and free from heavy browser walls.
+        </p>
+        <div class="hero-actions" style="margin-bottom: 0;">
+          <a class="btn btn-primary"
+             href="https://github.com/IanShinju/Aoidos/releases/latest/download/Aoidos-Setup-win-x64.exe"
+             data-i18n="cta_win">Download for Windows (Setup .exe)</a>
+          <a class="btn btn-ghost"
+             href="https://github.com/IanShinju/Aoidos"
+             target="_blank" rel="noopener"
+             data-i18n="cta_source">View Source on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>Aoidos · MIT License · Open Source</div>
+      <div class="footer-links">
+        <a href="https://github.com/IanShinju/Aoidos" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/IanShinju/Aoidos/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/IanShinju/Aoidos/issues" target="_blank" rel="noopener">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const copy = {
+      en: {
+        nav_features: "Features",
+        nav_memory: "Efficiency",
+        nav_install: "How to install",
+        nav_download: "Download",
+        hero_pill: "Free & Open Source · Windows, Linux & macOS",
+        hero_title: 'Your music. One <span>quiet native</span> app.',
+        hero_lead: "Bring Spotify, YouTube Music, and local audio files together in a fast native desktop player — using ~46 MB of RAM, with zero browser tabs and zero Electron overhead.",
+        cta_win: "Download for Windows (Setup .exe)",
+        cta_all: "Portable ZIP · Linux · macOS",
+        cta_source: "View Source on GitHub",
+        hero_meta: "No admin rights needed · Per-user installer · 100% free (MIT License)",
+        m_ram: "Working Set RAM (~21 MB private)",
+        m_hub: "Unified playlists, likes & feed",
+        m_browser: "Chromium / Electron bloat",
+        m_discord: "Built-in live listening status",
+        hub_kicker: "Unified Hub",
+        hub_title: "All your music, without juggling apps.",
+        hub_desc: "Connect YouTube Music, Spotify, or both in one click. Every track shows a subtle origin badge while sharing one calm queue, live synced lyrics, local disk caching, and full pagination for playlists with hundreds of songs.",
+        hub_extra: "Don't pay for a streaming plan? Browse free tracks via Audius or point Aoidos at your local MP3 / FLAC folders — completely offline.",
+        f1_tag: "Playback",
+        f1_title: "4-Layer Audio Redundancy",
+        f1_desc: "Local files, encrypted disk cache, high-quality Opus/AAC streams, and open Audius fallback — so tracks keep playing reliably.",
+        f2_tag: "Lyrics",
+        f2_title: "Always-Visible Synced Lyrics",
+        f2_desc: "Clean right-hand panel that tracks the active line smoothly and lets you click any verse to jump straight to that moment.",
+        f3_tag: "Custom Playlists",
+        f3_title: "Create, Import & Reorder",
+        f3_desc: "Paste a Spotify or YouTube link, paste a custom cover with Ctrl+V, and drag playlists directly in the sidebar to arrange them your way.",
+        f4_tag: "Desktop Native",
+        f4_title: "Adaptive Mini-Player & Tray",
+        f4_desc: "Resize the floating mini-player down to a compact cover + controls strip, hide to system tray, and control playback with hardware media keys.",
+        f5_tag: "Presence",
+        f5_title: "Built-in Discord Rich Presence",
+        f5_desc: 'Shows "Listening to Aoidos" with live album art and synced progress bar over native IPC — zero extra plugins or setup needed.',
+        f6_tag: "Respectful",
+        f6_title: "Optional Updates & Zero Telemetry",
+        f6_desc: "Sessions stay encrypted locally on your PC. When a new release drops, a clean changelog window lets you choose whether to update — never forced.",
+        ram_kicker: "Measured Efficiency",
+        ram_title: "Keep your RAM for games and work, not a music tab.",
+        ram_sub: "Built in native C# (.NET 8) + Avalonia UI with software rendering, virtualized track lists, and LRU artwork caching — cutting memory by ~85–90% compared to browser players.",
+        ram_note: "Real Windows 11 measurement while actively playing music (~21 MB private working set in Task Manager, ~46 MB total working set).",
+        inst_kicker: "Quick Setup",
+        inst_title: "Up and listening in under a minute.",
+        inst_sub: "No Git, no command line, no developer keys. Just run the installer and follow the quick welcome guide inside the app.",
+        s1_title: "Download the installer",
+        s1_desc: "Grab Aoidos-Setup-win-x64.exe from the button above. It installs cleanly for your user account and creates Start Menu & Desktop shortcuts.",
+        s2_title: "Connect in 1 click",
+        s2_desc: "On first launch, Aoidos guides you through signing in to YouTube Music and/or Spotify (or adding a local music folder) in seconds.",
+        s3_title: "Press play",
+        s3_desc: "Your playlists, liked songs, synced lyrics, and Discord status are ready immediately — with optional 1-click updates whenever new versions drop.",
+        smartscreen: '<strong>Windows SmartScreen note:</strong> Because Aoidos is a free, independent open-source project without a paid code-signing certificate, Windows may show a blue "Windows protected your PC" dialog on first run. Click <strong>More info → Run anyway</strong>. Full source code is publicly auditable on GitHub.',
+        myth_quote: "“In ancient Greece, the Aoidoi were wandering singers who carried song freely from place to place — never owned by a single hall.”",
+        myth_sub: "Aoidos brings that same spirit to your desktop: calm, lightweight, open source, and free from heavy browser walls."
+      },
+      pt: {
+        nav_features: "Recursos",
+        nav_memory: "Consumo",
+        nav_install: "Como instalar",
+        nav_download: "Baixar",
+        hero_pill: "Gratuito & Open Source · Windows, Linux e macOS",
+        hero_title: 'Suas músicas. Um app <span>nativo e leve</span>.',
+        hero_lead: "Reúna Spotify, YouTube Music e músicas locais num único player nativo de desktop — consumindo ~46 MB de RAM, sem abas de navegador e sem Electron.",
+        cta_win: "Baixar para Windows (Instalador .exe)",
+        cta_all: "ZIP Portátil · Linux · macOS",
+        cta_source: "Ver código no GitHub",
+        hero_meta: "Sem permissão de administrador · Instalação em 1 clique · 100% gratuito (MIT)",
+        m_ram: "RAM Working Set (~21 MB privada)",
+        m_hub: "Playlists, curtidas e feed juntos",
+        m_browser: "Zero peso de Chromium / Electron",
+        m_discord: "Status ao vivo no Discord incluso",
+        hub_kicker: "Hub Unificado",
+        hub_title: "Todas as suas músicas, sem ficar trocando de app.",
+        hub_desc: "Conecte YouTube Music, Spotify ou os dois em 1 clique. Cada faixa mostra um ícone discreto da origem, dividindo a mesma fila, letras sincronizadas ao vivo, cache local em disco e suporte completo a playlists com centenas de músicas.",
+        hub_extra: "Não assina nenhum serviço? Ouça faixas gratuitas pelo Audius ou aponte o Aoidos para suas pastas locais de MP3 / FLAC — 100% offline.",
+        f1_tag: "Reprodução",
+        f1_title: "Redundância de áudio em 4 camadas",
+        f1_desc: "Arquivos locais, cache em disco, streams Opus/AAC de alta qualidade e fallback aberto no Audius para a música não parar.",
+        f2_tag: "Letras",
+        f2_title: "Letras sincronizadas sempre visíveis",
+        f2_desc: "Painel lateral limpo que acompanha o verso atual suavemente e permite clicar em qualquer trecho para pular na música.",
+        f3_tag: "Playlists",
+        f3_title: "Crie, importe e reordene",
+        f3_desc: "Importe direto por link do Spotify ou YouTube, cole capas personalizadas com Ctrl+V e arraste playlists na barra lateral.",
+        f4_tag: "Nativo no PC",
+        f4_title: "Mini-player adaptável e bandeja",
+        f4_desc: "Redimensione o mini-player flutuante até ficar só capa + controles, recolha para a bandeja e controle pelas teclas de mídia do teclado.",
+        f5_tag: "Discord",
+        f5_title: "Discord Rich Presence nativo",
+        f5_desc: 'Mostra "Ouvindo Aoidos" com capa do álbum e barra de progresso sincronizada via IPC nativo — sem precisar configurar nada.',
+        f6_tag: "Respeitoso",
+        f6_title: "Updates opcionais e zero telemetria",
+        f6_desc: "Suas sessões ficam criptografadas apenas no seu PC. Quando sai versão nova, uma janela mostra o que mudou e você escolhe se quer atualizar.",
+        ram_kicker: "Consumo Real Medido",
+        ram_title: "Deixe sua RAM para jogos e trabalho, não para uma aba de música.",
+        ram_sub: "Feito em C# nativo (.NET 8) + Avalonia UI com renderização otimizada, listas virtualizadas e cache LRU de capas — economizando cerca de 85% a 90% de memória.",
+        ram_note: "Medição real no Windows 11 com música tocando (~21 MB de memória privada no Gerenciador de Tarefas, ~46 MB de Working Set total).",
+        inst_kicker: "Instalação Rápida",
+        inst_title: "Instalado e tocando em menos de 1 minuto.",
+        inst_sub: "Sem Git, sem terminal, sem chave de desenvolvedor. Basta abrir o instalador e seguir o guia rápido na primeira abertura.",
+        s1_title: "Baixe o instalador",
+        s1_desc: "Baixe o Aoidos-Setup-win-x64.exe no botão acima. Ele instala direto na sua conta do Windows e cria atalhos no Menu Iniciar e Área de Trabalho.",
+        s2_title: "Conecte em 1 clique",
+        s2_desc: "Na primeira vez que abrir, um guia rápido já ajuda você a conectar YouTube Music e/ou Spotify (ou escolher uma pasta local) em segundos.",
+        s3_title: "Dê play",
+        s3_desc: "Suas playlists, curtidas, letras sincronizadas e status no Discord já funcionam na hora — com atualizações opcionais em 1 clique direto no app.",
+        smartscreen: '<strong>Aviso do Windows SmartScreen:</strong> Como o Aoidos é um projeto open-source independente gratuito (sem certificado pago de assinatura), o Windows pode mostrar a tela azul "O Windows protegeu o computador" na primeira vez. Clique em <strong>Mais informações → Executar assim mesmo</strong>. Todo o código é aberto no GitHub.',
+        myth_quote: "“Na Grécia antiga, os Aoidoi eram cantores livres que levavam a música de lugar em lugar — sem pertencer a um único palco.”",
+        myth_sub: "O Aoidos traz esse mesmo espírito para o seu PC: leve, silencioso, código aberto e livre das paredes pesadas do navegador."
+      }
+    };
+
+    function setLang(lang) {
+      const dict = copy[lang] || copy.en;
+      document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (dict[key]) el.textContent = dict[key];
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        const key = el.getAttribute('data-i18n-html');
+        if (dict[key]) el.innerHTML = dict[key];
+      });
+      document.getElementById('btn-pt').classList.toggle('active', lang === 'pt');
+      document.getElementById('btn-en').classList.toggle('active', lang === 'en');
+      try { localStorage.setItem('aoidos_lang', lang); } catch {}
+    }
+
+    // Auto-detect Portuguese visitors, remember manual choice
+    const saved = (() => { try { return localStorage.getItem('aoidos_lang'); } catch { return null; } })();
+    const browserLang = (navigator.language || 'en').toLowerCase();
+    setLang(saved || (browserLang.startsWith('pt') ? 'pt' : 'en'));
+
+    // Silently update latest version badge from GitHub Releases
+    fetch('https://api.github.com/repos/IanShinju/Aoidos/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && data.tag_name) {
+          document.getElementById('release-tag').textContent = data.tag_name;
+        }
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

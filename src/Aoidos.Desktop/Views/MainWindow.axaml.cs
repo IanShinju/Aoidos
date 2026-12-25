@@ -39,6 +39,7 @@ public partial class MainWindow : Window
             _vm.PickLocalFolderRequested -= OnPickLocalFolderRequested;
             _vm.CreatePlaylistWindowRequested -= OnCreatePlaylistWindowRequested;
             _vm.UpdateWindowRequested -= OnUpdateWindowRequested;
+            _vm.OnboardingWindowRequested -= OnOnboardingWindowRequested;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -47,6 +48,7 @@ public partial class MainWindow : Window
             _vm.PickLocalFolderRequested += OnPickLocalFolderRequested;
             _vm.CreatePlaylistWindowRequested += OnCreatePlaylistWindowRequested;
             _vm.UpdateWindowRequested += OnUpdateWindowRequested;
+            _vm.OnboardingWindowRequested += OnOnboardingWindowRequested;
         }
     }
 
@@ -114,7 +116,12 @@ public partial class MainWindow : Window
             });
 
             await Task.Delay(440);
-            Dispatcher.UIThread.Post(() => StartupSplashOverlay.IsVisible = false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                StartupSplashOverlay.IsVisible = false;
+                if (_vm is { ShouldShowFirstRunOnboarding: true })
+                    OnOnboardingWindowRequested();
+            });
         }
         catch
         {
@@ -175,6 +182,18 @@ public partial class MainWindow : Window
             return;
 
         var win = new UpdateWindow(_vm.UpdateService, release, _vm.DismissUpdateVersion);
+        await win.ShowDialog(this);
+    }
+
+    private async void OnOnboardingWindowRequested()
+    {
+        if (_vm is null || !IsVisible)
+            return;
+
+        var win = new OnboardingWindow(_vm.MarkOnboardingCompleted)
+        {
+            DataContext = _vm
+        };
         await win.ShowDialog(this);
     }
 

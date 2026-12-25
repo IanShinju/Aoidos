@@ -1,0 +1,345 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Aoidos.Desktop.ViewModels"
+        x:Class="Aoidos.Desktop.Views.OnboardingWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Primeiros passos — Aoidos"
+        Icon="avares://Aoidos/Assets/aoidos.ico"
+        Width="560"
+        Height="476"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        Background="{DynamicResource BrushOverlayBg}">
+
+  <Border Background="{DynamicResource BrushOverlayBg}"
+          BorderBrush="{DynamicResource BrushBorderDefault}"
+          BorderThickness="1"
+          CornerRadius="6">
+    <Grid RowDefinitions="Auto,*,Auto">
+
+      <!-- Top Draggable Header + Step Progress -->
+      <Grid Grid.Row="0"
+            Name="HeaderDragRegion"
+            ColumnDefinitions="Auto,*,Auto"
+            Background="Transparent"
+            Margin="24,20,20,12">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+          <PathIcon Data="{StaticResource IconBrandAoidos}"
+                    Width="19"
+                    Height="19"
+                    Foreground="{DynamicResource BrushAccent}" />
+          <TextBlock Text="PRIMEIROS PASSOS"
+                     FontSize="10.5"
+                     FontWeight="SemiBold"
+                     LetterSpacing="1.6"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Minimal 3-bar step indicator -->
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="6">
+          <Border Name="StepBar0" Width="24" Height="3" CornerRadius="1.5" Background="{DynamicResource BrushAccent}" />
+          <Border Name="StepBar1" Width="24" Height="3" CornerRadius="1.5" Background="{DynamicResource BrushBorderDefault}" />
+          <Border Name="StepBar2" Width="24" Height="3" CornerRadius="1.5" Background="{DynamicResource BrushBorderDefault}" />
+        </StackPanel>
+
+        <Button Grid.Column="2"
+                Classes="text-link"
+                FontSize="12"
+                Content="Pular"
+                Click="OnSkipClick" />
+      </Grid>
+
+      <!-- Step Content Area -->
+      <Grid Grid.Row="1" Margin="28,4,28,12">
+
+        <!-- STEP 1: Welcome -->
+        <StackPanel Name="Step1Panel" Spacing="18" VerticalAlignment="Center">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Bem-vindo ao Aoidos"
+                       FontSize="23"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}" />
+            <TextBlock Text="Seu player nativo de música, silencioso e ultraleve (~45 MB de RAM). Reúna Spotify, YouTube Music e faixas locais num único lugar — sem abrir navegador."
+                       FontSize="13"
+                       LineHeight="20"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel Spacing="10" Margin="0,4,0,0">
+            <Border Background="{DynamicResource BrushCanvasBg}"
+                    BorderBrush="{DynamicResource BrushBorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="14,11">
+              <Grid ColumnDefinitions="Auto,*">
+                <PathIcon Grid.Column="0"
+                          Data="{StaticResource IconLibrary}"
+                          Width="15"
+                          Height="15"
+                          Foreground="{DynamicResource BrushAccent}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,12,0" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <TextBlock Text="Tudo num único hub" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                  <TextBlock Text="Playlists, recomendações e curtidas do YouTube Music e Spotify lado a lado." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <Border Background="{DynamicResource BrushCanvasBg}"
+                    BorderBrush="{DynamicResource BrushBorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="14,11">
+              <Grid ColumnDefinitions="Auto,*">
+                <PathIcon Grid.Column="0"
+                          Data="{StaticResource IconLyrics}"
+                          Width="15"
+                          Height="15"
+                          Foreground="{DynamicResource BrushSecondaryAccent}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,12,0" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <TextBlock Text="Letras sincronizadas sempre à mão" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                  <TextBlock Text="Acompanhe a letra ao vivo com cache local de áudio e consumo mínimo de CPU." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <Border Background="{DynamicResource BrushCanvasBg}"
+                    BorderBrush="{DynamicResource BrushBorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="14,11">
+              <Grid ColumnDefinitions="Auto,*">
+                <PathIcon Grid.Column="0"
+                          Data="{StaticResource IconSparkFilled}"
+                          Width="15"
+                          Height="15"
+                          Foreground="{DynamicResource BrushAccent}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,12,0" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <TextBlock Text="100% gratuito e local" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                  <TextBlock Text="Suas sessões ficam criptografadas apenas no seu PC. Zero telemetria." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- STEP 2: Connect Accounts in 1 Click -->
+        <StackPanel Name="Step2Panel" Spacing="14" VerticalAlignment="Center" IsVisible="False">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Conecte suas contas"
+                       FontSize="22"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}" />
+            <TextBlock Text="Faça login em 1 clique no YouTube Music, no Spotify ou nos dois para puxar suas playlists e recomendações. Se preferir, pode pular e usar busca livre."
+                       FontSize="12.5"
+                       LineHeight="19"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <!-- YouTube Music Row -->
+          <Border Background="{DynamicResource BrushCanvasBg}"
+                  BorderBrush="{DynamicResource BrushBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="14,12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <PathIcon Data="{StaticResource IconSourceYouTube}" Width="14" Height="14" Foreground="{DynamicResource BrushSourceYouTube}" VerticalAlignment="Center" />
+                  <TextBlock Text="YouTube Music" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                </StackPanel>
+                <TextBlock Text="{Binding YouTubeAccountSubtitle}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Classes="gold-pill"
+                        Height="32"
+                        Padding="14,0"
+                        FontSize="12.5"
+                        Content="Conectar"
+                        Command="{Binding SignInWithGoogleCommand}"
+                        IsEnabled="{Binding !IsConnecting}"
+                        IsVisible="{Binding !IsAccountConnected}" />
+                <Border Background="#1F7FA89B"
+                        BorderBrush="#487FA89B"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="10,5"
+                        IsVisible="{Binding IsAccountConnected}">
+                  <TextBlock Text="Conectado" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushSecondaryAccent}" />
+                </Border>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- Spotify Row -->
+          <Border Background="{DynamicResource BrushCanvasBg}"
+                  BorderBrush="{DynamicResource BrushBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="14,12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <PathIcon Data="{StaticResource IconSourceSpotify}" Width="14" Height="14" Foreground="{DynamicResource BrushSourceSpotify}" VerticalAlignment="Center" />
+                  <TextBlock Text="Spotify" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                </StackPanel>
+                <TextBlock Text="{Binding SpotifyAccountSubtitle}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Classes="gold-pill"
+                        Height="32"
+                        Padding="14,0"
+                        FontSize="12.5"
+                        Content="Conectar"
+                        Command="{Binding ConnectSpotifyCommand}"
+                        IsEnabled="{Binding !IsConnecting}"
+                        IsVisible="{Binding !IsSpotifyConnected}" />
+                <Border Background="#1F7FA89B"
+                        BorderBrush="#487FA89B"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="10,5"
+                        IsVisible="{Binding IsSpotifyConnected}">
+                  <TextBlock Text="Conectado" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushSecondaryAccent}" />
+                </Border>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- Optional Local Folder Row -->
+          <Border Background="{DynamicResource BrushCanvasBg}"
+                  BorderBrush="{DynamicResource BrushBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="14,11">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <PathIcon Data="{StaticResource IconSourceLocal}" Width="14" Height="14" Foreground="{DynamicResource BrushSourceLocal}" VerticalAlignment="Center" />
+                  <TextBlock Text="Músicas no PC (opcional)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+                </StackPanel>
+                <TextBlock Text="{Binding LocalSourceSubtitle}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      Classes="ghost-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="+ Pasta"
+                      Command="{Binding PickLocalFolderCommand}"
+                      VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <!-- Live feedback -->
+          <TextBlock Text="{Binding ConnectStatusMessage}"
+                     FontSize="11.5"
+                     Foreground="{DynamicResource BrushSecondaryAccent}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding ConnectStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+
+        <!-- STEP 3: Quick Tips -->
+        <StackPanel Name="Step3Panel" Spacing="16" VerticalAlignment="Center" IsVisible="False">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Tudo pronto para ouvir"
+                       FontSize="22"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}" />
+            <TextBlock Text="Você pode mudar contas ou preferências a qualquer momento clicando no botão do topo direito."
+                       FontSize="12.5"
+                       LineHeight="19"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel Spacing="10">
+            <Border Background="{DynamicResource BrushCanvasBg}"
+                    BorderBrush="{DynamicResource BrushBorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="14,11">
+              <StackPanel Spacing="2">
+                <TextBlock Text="1. Organize suas playlists arrastando" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                <TextBlock Text="Na barra lateral esquerda, clique e arraste qualquer playlist para cima ou para baixo." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource BrushCanvasBg}"
+                    BorderBrush="{DynamicResource BrushBorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="14,11">
+              <StackPanel Spacing="2">
+                <TextBlock Text="2. Mini-player e segundo plano" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                <TextBlock Text="Use o ícone de mini-player no rodapé (redimensionável) ou a seta para baixo no topo para recolher na bandeja." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource BrushCanvasBg}"
+                    BorderBrush="{DynamicResource BrushBorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="14,11">
+              <StackPanel Spacing="2">
+                <TextBlock Text="3. Discord e atualizações sem incômodo" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                <TextBlock Text="O status &quot;Ouvindo no Aoidos&quot; já vem ativado. Novas versões mostram o que mudou e você decide se quer atualizar." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+
+      </Grid>
+
+      <!-- Bottom Navigation Footer -->
+      <Border Grid.Row="2"
+              BorderBrush="{DynamicResource BrushBorderSubtle}"
+              BorderThickness="0,1,0,0"
+              Padding="24,14">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Button Grid.Column="0"
+                  Name="BackBtn"
+                  Classes="ghost-pill"
+                  Height="34"
+                  Padding="14,0"
+                  FontSize="12.5"
+                  Content="Voltar"
+                  IsVisible="False"
+                  Click="OnBackClick" />
+
+          <TextBlock Grid.Column="1"
+                     Name="StepLabel"
+                     Text="Passo 1 de 3"
+                     FontSize="11.5"
+                     Foreground="{DynamicResource BrushTextMuted}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center" />
+
+          <Button Grid.Column="2"
+                  Name="NextBtn"
+                  Classes="gold-pill"
+                  Height="34"
+                  Padding="18,0"
+                  FontSize="12.5"
+                  Content="Configurar contas"
+                  Click="OnNextClick" />
+        </Grid>
+      </Border>
+
+    </Grid>
+  </Border>
+</Window>

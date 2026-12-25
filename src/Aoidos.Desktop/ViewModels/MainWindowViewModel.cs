@@ -127,9 +127,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public event Action? PickLocalFolderRequested;
     public event Action? CreatePlaylistWindowRequested;
     public event Action<UpdateReleaseInfo?>? UpdateWindowRequested;
+    public event Action? OnboardingWindowRequested;
     public event Action? InitialCatalogReady;
     public bool IsInitialCatalogReady { get; private set; }
     public AppUpdateService UpdateService => _updateService;
+
+    public bool ShouldShowFirstRunOnboarding
+    {
+        get
+        {
+            if (_preferences.HasCompletedOnboarding)
+                return false;
+
+            // Existing users who already connected YouTube, Spotify, or local folders don't need interruption
+            if (IsAccountConnected || IsSpotifyConnected || _preferences.LocalMusicFolders.Count > 0)
+            {
+                MarkOnboardingCompleted();
+                return false;
+            }
+
+            return true;
+        }
+    }
 
     [ObservableProperty]
     private ViewModelBase _currentViewModel;
@@ -384,6 +403,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         _preferences.DismissedUpdateVersion = tagName;
         _prefsStore.Save(_preferences);
+    }
+
+    public void MarkOnboardingCompleted()
+    {
+        if (_preferences.HasCompletedOnboarding)
+            return;
+
+        _preferences.HasCompletedOnboarding = true;
+        _prefsStore.Save(_preferences);
+    }
+
+    [RelayCommand]
+    private void OpenOnboardingWindow()
+    {
+        IsConnectModalOpen = false;
+        OnboardingWindowRequested?.Invoke();
     }
 
     [RelayCommand]
