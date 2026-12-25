@@ -156,61 +156,89 @@
         </Button>
       </Grid>
 
-      <!-- Scrollable Playlists -->
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled"
-                    VerticalScrollBarVisibility="Auto"
-                    Padding="8,0,8,14">
-        <ItemsControl ItemsSource="{Binding SidebarPlaylists}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:PlaylistCardViewModel">
-              <Button Classes="sidebar-playlist"
-                      Classes.active="{Binding IsSelected}"
-                      Command="{Binding OpenCommand}"
-                      ToolTip.Tip="{Binding Title}"
-                      Margin="0,1">
-                <Panel>
-                  <!-- Expanded: clean text list with subtle origin badge -->
-                  <Grid ColumnDefinitions="*,Auto"
-                        VerticalAlignment="Center"
-                        Margin="8,0,4,0"
-                        IsVisible="{Binding !$parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}">
-                    <StackPanel Grid.Column="0" Spacing="1">
-                      <TextBlock Text="{Binding Title}"
-                                 FontSize="13"
-                                 FontWeight="Medium"
-                                 Foreground="{DynamicResource BrushTextPrimary}"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding TrackCountLabel}"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource BrushTextMuted}"
-                                 TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <Panel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,2,0" ToolTip.Tip="{Binding SourceTooltip}">
-                      <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.82" IsVisible="{Binding IsSpotifySource}" />
-                      <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.65" IsVisible="{Binding IsYouTubeSource}" />
-                      <PathIcon Data="{StaticResource IconSourceLocal}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.72" IsVisible="{Binding IsLocalSource}" />
-                    </Panel>
-                  </Grid>
+      <!-- Scrollable Playlists (clean bottom spacing & soft edge fade so PlayerBar never overlaps items) -->
+      <Grid ClipToBounds="True">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto"
+                      ClipToBounds="True">
+          <Grid Margin="8,0,8,28">
+            <ItemsControl Name="PlaylistsItemsControl" ItemsSource="{Binding SidebarPlaylists}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PlaylistCardViewModel">
+                  <Button Classes="sidebar-playlist"
+                          Classes.active="{Binding IsSelected}"
+                          Command="{Binding OpenCommand}"
+                          ToolTip.Tip="{Binding Title}"
+                          Margin="0,1">
+                    <Panel>
+                      <!-- Expanded: clean text list with subtle origin badge -->
+                      <Grid ColumnDefinitions="*,Auto"
+                            VerticalAlignment="Center"
+                            Margin="8,0,4,0"
+                            IsVisible="{Binding !$parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}">
+                        <StackPanel Grid.Column="0" Spacing="1">
+                          <TextBlock Text="{Binding Title}"
+                                     FontSize="13"
+                                     FontWeight="Medium"
+                                     Foreground="{DynamicResource BrushTextPrimary}"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding TrackCountLabel}"
+                                     FontSize="11"
+                                     Foreground="{DynamicResource BrushTextMuted}"
+                                     TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Panel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,2,0" ToolTip.Tip="{Binding SourceTooltip}">
+                          <PathIcon Data="{StaticResource IconBrandAoidos}" Width="12" Height="12" Foreground="{DynamicResource BrushAccent}" Opacity="0.90" IsVisible="{Binding IsAoidosSource}" />
+                          <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.82" IsVisible="{Binding IsSpotifySource}" />
+                          <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.65" IsVisible="{Binding IsYouTubeSource}" />
+                          <PathIcon Data="{StaticResource IconSourceLocal}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.72" IsVisible="{Binding IsLocalSource}" />
+                        </Panel>
+                      </Grid>
 
-                  <!-- Collapsed: compact sharp cover icon -->
-                  <controls:CoverArtControl Width="28"
-                                            Height="28"
-                                            HorizontalAlignment="Center"
-                                            VerticalAlignment="Center"
-                                            ImageUrl="{Binding ArtworkUrl}"
-                                            StartHex="{Binding StartHex}"
-                                            EndHex="{Binding EndHex}"
-                                            Monogram="{Binding Monogram}"
-                                            IsLikedCollection="{Binding IsLikedCollection}"
-                                            MonogramFontSize="10"
-                                            ArtCornerRadius="3"
-                                            IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}" />
-                </Panel>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
+                      <!-- Collapsed: compact sharp cover icon -->
+                      <controls:CoverArtControl Width="28"
+                                                Height="28"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                ImageUrl="{Binding ArtworkUrl}"
+                                                StartHex="{Binding StartHex}"
+                                                EndHex="{Binding EndHex}"
+                                                Monogram="{Binding Monogram}"
+                                                IsLikedCollection="{Binding IsLikedCollection}"
+                                                MonogramFontSize="10"
+                                                ArtCornerRadius="3"
+                                                IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}" />
+                    </Panel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Subtle 1.5px Warm Sand insertion line (visible ONLY while actively dragging a playlist) -->
+            <Border Name="DropIndicatorLine"
+                    Height="1.5"
+                    CornerRadius="1"
+                    Background="{DynamicResource BrushAccent}"
+                    VerticalAlignment="Top"
+                    HorizontalAlignment="Stretch"
+                    Margin="6,0"
+                    IsVisible="False"
+                    IsHitTestVisible="False" />
+          </Grid>
+        </ScrollViewer>
+
+        <!-- Clean bottom fade separating Sidebar list from the Playback Dock -->
+        <Border Height="22"
+                VerticalAlignment="Bottom"
+                IsHitTestVisible="False">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+              <GradientStop Color="#000F1216" Offset="0" />
+              <GradientStop Color="#FF0F1216" Offset="1" />
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+      </Grid>
 
     </DockPanel>
   </Border>

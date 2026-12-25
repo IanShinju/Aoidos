@@ -117,6 +117,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public event Action? MiniPlayerToggleRequested;
     public event Action? PickLocalFolderRequested;
+    public event Action? CreatePlaylistWindowRequested;
     public event Action? InitialCatalogReady;
     public bool IsInitialCatalogReady { get; private set; }
 
@@ -382,15 +383,34 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         IsEqualizerModalOpen = false;
     }
 
+    public CreatePlaylistViewModel CreateNewPlaylistViewModel() => new(_router);
+
+    public async Task OnPlaylistCreatedFromWindowAsync(Playlist created)
+    {
+        await RefreshSidebarPlaylistsAsync();
+        await HomeViewModel.LoadAsync();
+        await OpenPlaylistAsync(created);
+    }
+
+    public void ReorderSidebarPlaylist(int oldIndex, int newIndex)
+    {
+        if (oldIndex < 0 || oldIndex >= SidebarPlaylists.Count)
+            return;
+
+        newIndex = Math.Clamp(newIndex, 0, SidebarPlaylists.Count - 1);
+        if (oldIndex == newIndex)
+            return;
+
+        SidebarPlaylists.Move(oldIndex, newIndex);
+        _router.SavePlaylistOrder(SidebarPlaylists.Select(p => p.Id).ToList());
+    }
+
     [RelayCommand]
     private void OpenCreatePlaylistModal()
     {
         IsConnectModalOpen = false;
         IsEqualizerModalOpen = false;
-        NewPlaylistName = string.Empty;
-        ImportPlaylistUrl = string.Empty;
-        CreatePlaylistStatusMessage = null;
-        IsCreatePlaylistModalOpen = true;
+        CreatePlaylistWindowRequested?.Invoke();
     }
 
     [RelayCommand]
@@ -818,7 +838,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task ToggleLikeAsync(Track track)
     {
-        var isNowLiked = await _router.ToggleLikeAsync(track.Id);
+        var isNowLiked = await _router.ToggleLikeTrackAsync(track);
         PlayerBar.SyncLikedState(track.Id, isNowLiked);
         HomeViewModel.SyncLikedState(track.Id, isNowLiked);
         TopPlayedViewModel.SyncLikedState(track.Id, isNowLiked);
@@ -826,6 +846,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         PlaylistDetailViewModel.SyncLikedState(track.Id, isNowLiked);
         if (_libraryLoaded)
             await LibraryViewModel.SyncLikedStateAsync(track.Id, isNowLiked);
+        if (_currentEntry.PlaylistId == "aoidos:liked")
+        {
+            var refreshed = await _router.GetPlaylistByIdAsync("aoidos:liked");
+            if (refreshed is not null)
+                PlaylistDetailViewModel.Load(refreshed);
+        }
         await RefreshSidebarPlaylistsAsync();
     }
 

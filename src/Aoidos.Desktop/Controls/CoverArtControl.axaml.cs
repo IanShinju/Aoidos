@@ -152,12 +152,18 @@ public partial class CoverArtControl : UserControl
         });
 
         var hasImage = ArtworkImage?.IsVisible == true;
-        var showLikedGlyph = !hasImage && (IsLikedCollection || Monogram is "♥" or "★");
+        var showAoidosEmblem = !hasImage && Monogram == "M1";
+        var showLikedGlyph = !hasImage && !showAoidosEmblem && (IsLikedCollection || Monogram is "♥" or "★");
+
+        AoidosEmblemGlyph.IsVisible = showAoidosEmblem;
+        AoidosEmblemGlyph.Width = Math.Clamp(MonogramFontSize * 1.35, 14, 54);
+        AoidosEmblemGlyph.Height = Math.Clamp(MonogramFontSize * 1.35, 14, 54);
+
         LikedGlyph.IsVisible = showLikedGlyph;
         LikedGlyph.Width = Math.Clamp(MonogramFontSize * 1.1, 13, 34);
         LikedGlyph.Height = Math.Clamp(MonogramFontSize * 1.1, 13, 34);
 
-        MonogramText.IsVisible = !hasImage && !showLikedGlyph;
+        MonogramText.IsVisible = !hasImage && !showAoidosEmblem && !showLikedGlyph;
         MonogramText.Text = Monogram;
         MonogramText.FontSize = MonogramFontSize;
         AccentRing.IsVisible = !hasImage;
@@ -196,6 +202,7 @@ public partial class CoverArtControl : UserControl
                 ArtworkImage.IsVisible = true;
                 AccentRing.IsVisible = false;
                 MonogramText.IsVisible = false;
+                AoidosEmblemGlyph.IsVisible = false;
                 LikedGlyph.IsVisible = false;
             }
             else

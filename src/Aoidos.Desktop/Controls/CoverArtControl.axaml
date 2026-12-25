@@ -17,7 +17,17 @@
                StrokeThickness="1"
                IsHitTestVisible="False" />
 
-      <!-- Crisp center spark icon or monogram fallback -->
+      <!-- Official Aoidos M1 emblem for Aoidos Curtidas playlist -->
+      <PathIcon Name="AoidosEmblemGlyph"
+                Data="{StaticResource IconBrandAoidos}"
+                Foreground="{DynamicResource BrushAccent}"
+                Width="24"
+                Height="24"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsVisible="False" />
+
+      <!-- Resonance Spark glyph for YouTube / Spotify liked playlists -->
       <PathIcon Name="LikedGlyph"
                 Data="{StaticResource IconSparkFilled}"
                 Foreground="{DynamicResource BrushLikeActive}"

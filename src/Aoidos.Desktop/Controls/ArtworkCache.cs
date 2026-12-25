@@ -72,6 +72,30 @@ public static partial class ArtworkCache
 
     private static async Task<Bitmap?> LoadInternalAsync(string cacheKey, string url, int bucket)
     {
+        // Fast path: local custom playlist cover photo on disk (0ms, zero HTTP)
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (!File.Exists(url))
+                    return null;
+
+                await using var fs = File.OpenRead(url);
+                var localBmp = Bitmap.DecodeToWidth(fs, bucket);
+                InsertIntoLru(cacheKey, localBmp);
+                return localBmp;
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                InFlight.TryRemove(cacheKey, out _);
+            }
+        }
+
         await DownloadGate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -87,26 +111,7 @@ public static partial class ArtworkCache
             mem.Position = 0;
 
             var bitmap = Bitmap.DecodeToWidth(mem, bucket);
-
-            lock (LruLock)
-            {
-                if (Index.TryGetValue(cacheKey, out var existing))
-                {
-                    LruOrder.Remove(existing);
-                    Index.Remove(cacheKey);
-                }
-
-                var node = new LinkedListNode<CacheEntry>(new CacheEntry(cacheKey, bitmap));
-                LruOrder.AddFirst(node);
-                Index[cacheKey] = node;
-
-                while (LruOrder.Count > MaxEntries && LruOrder.Last is { } oldest)
-                {
-                    LruOrder.RemoveLast();
-                    Index.Remove(oldest.Value.Key);
-                }
-            }
-
+            InsertIntoLru(cacheKey, bitmap);
             return bitmap;
         }
         catch
@@ -117,6 +122,28 @@ public static partial class ArtworkCache
         {
             DownloadGate.Release();
             InFlight.TryRemove(cacheKey, out _);
+        }
+    }
+
+    private static void InsertIntoLru(string cacheKey, Bitmap bitmap)
+    {
+        lock (LruLock)
+        {
+            if (Index.TryGetValue(cacheKey, out var existing))
+            {
+                LruOrder.Remove(existing);
+                Index.Remove(cacheKey);
+            }
+
+            var node = new LinkedListNode<CacheEntry>(new CacheEntry(cacheKey, bitmap));
+            LruOrder.AddFirst(node);
+            Index[cacheKey] = node;
+
+            while (LruOrder.Count > MaxEntries && LruOrder.Last is { } oldest)
+            {
+                LruOrder.RemoveLast();
+                Index.Remove(oldest.Value.Key);
+            }
         }
     }
 

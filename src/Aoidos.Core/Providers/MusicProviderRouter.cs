@@ -38,6 +38,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         Local = new LocalMusicProvider(prefs);
         Audius = new AudiusMusicProvider();
         CustomPlaylists = new CustomPlaylistStore();
+        LikedTracks = new LikedTracksStore();
 
         _providers = new Dictionary<string, IYtMusicClient>(StringComparer.OrdinalIgnoreCase)
         {
@@ -59,6 +60,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
     public LocalMusicProvider Local { get; }
     public AudiusMusicProvider Audius { get; }
     public CustomPlaylistStore CustomPlaylists { get; }
+    public LikedTracksStore LikedTracks { get; }
 
     public string ActiveSourceId => _prefs.ActiveSourceId;
     public bool IsUnifiedMode => _prefs.ActiveSourceId.Equals("unified", StringComparison.OrdinalIgnoreCase);
@@ -132,16 +134,40 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         _providers[provider.ProviderId] = provider;
     }
 
+    public void SavePlaylistOrder(IReadOnlyList<string> orderedIds)
+    {
+        _prefs.PlaylistOrder = orderedIds.ToList();
+        _prefsStore.Save(_prefs);
+    }
+
+    public async Task<bool> ToggleLikeTrackAsync(Track track, CancellationToken ct = default)
+    {
+        var nowLiked = LikedTracks.Toggle(track);
+        try
+        {
+            await ToggleLikeAsync(track.Id, ct).ConfigureAwait(false);
+        }
+        catch { }
+        return nowLiked;
+    }
+
     /// <summary>
-    /// Creates a new custom playlist or imports tracks directly from a Spotify or YouTube Music URL.
+    /// Creates a new custom playlist (with optional cover photo and selected tracks)
+    /// or imports tracks directly from a Spotify or YouTube Music URL.
     /// </summary>
     public async Task<PlaylistImportResult> CreateOrImportPlaylistAsync(
         string? customName,
         string? linkUrl,
+        string? customCoverPath = null,
+        IReadOnlyList<Track>? selectedTracks = null,
         CancellationToken ct = default)
     {
         var trimmedName = customName?.Trim();
         var trimmedUrl = linkUrl?.Trim();
+        var coverOverride = !string.IsNullOrWhiteSpace(customCoverPath) && File.Exists(customCoverPath)
+            ? customCoverPath
+            : null;
+        var extraTracks = selectedTracks ?? Array.Empty<Track>();
 
         if (!string.IsNullOrWhiteSpace(trimmedUrl))
         {
@@ -151,8 +177,24 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
                 if (spPlaylist is null || spPlaylist.Tracks.Count == 0)
                     return new PlaylistImportResult(false, null, "Não foi possível ler essa playlist do Spotify. Verifique se ela é pública ou conecte sua conta Spotify.");
 
-                CustomPlaylists.SavePlaylist(spPlaylist);
-                return new PlaylistImportResult(true, spPlaylist, $"Importada \"{spPlaylist.Title}\" ({spPlaylist.Tracks.Count} faixas do Spotify).");
+                var mergedTracks = MergeTrackLists(spPlaylist.Tracks, extraTracks);
+                var finalSp = new Playlist
+                {
+                    Id = spPlaylist.Id,
+                    Title = spPlaylist.Title,
+                    Subtitle = $"Spotify · {mergedTracks.Count} faixas",
+                    Description = spPlaylist.Description,
+                    Category = "Spotify",
+                    SourceId = "spotify",
+                    Tracks = mergedTracks,
+                    AccentHex = spPlaylist.AccentHex,
+                    CoverStartHex = spPlaylist.CoverStartHex,
+                    CoverEndHex = spPlaylist.CoverEndHex,
+                    Monogram = spPlaylist.Monogram,
+                    ArtworkUrl = coverOverride ?? spPlaylist.ArtworkUrl
+                };
+                CustomPlaylists.SavePlaylist(finalSp);
+                return new PlaylistImportResult(true, finalSp, $"Importada \"{finalSp.Title}\" ({finalSp.Tracks.Count} faixas).");
             }
 
             var ytListId = ExtractYouTubePlaylistId(trimmedUrl);
@@ -163,23 +205,24 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
                     return new PlaylistImportResult(false, null, "Não foi possível ler essa playlist do YouTube. Conecte sua conta YouTube Music ou verifique o link.");
 
                 var title = !string.IsNullOrWhiteSpace(trimmedName) ? trimmedName : ytPlaylist.Title;
+                var mergedTracks = MergeTrackLists(ytPlaylist.Tracks, extraTracks);
                 var saved = new Playlist
                 {
                     Id = $"custom:yt:{ytListId}",
                     Title = title,
-                    Subtitle = $"Importada do YouTube · {ytPlaylist.Tracks.Count} faixas",
+                    Subtitle = $"YouTube · {mergedTracks.Count} faixas",
                     Description = ytPlaylist.Description,
                     Category = "YouTube Music",
                     SourceId = "youtube-music",
-                    Tracks = ytPlaylist.Tracks,
+                    Tracks = mergedTracks,
                     AccentHex = ytPlaylist.AccentHex,
                     CoverStartHex = ytPlaylist.CoverStartHex,
                     CoverEndHex = ytPlaylist.CoverEndHex,
                     Monogram = MakeMonogram(title),
-                    ArtworkUrl = ytPlaylist.ArtworkUrl
+                    ArtworkUrl = coverOverride ?? ytPlaylist.ArtworkUrl
                 };
                 CustomPlaylists.SavePlaylist(saved);
-                return new PlaylistImportResult(true, saved, $"Importada \"{saved.Title}\" ({saved.Tracks.Count} faixas do YouTube).");
+                return new PlaylistImportResult(true, saved, $"Importada \"{saved.Title}\" ({saved.Tracks.Count} faixas).");
             }
 
             return new PlaylistImportResult(false, null, "Link não reconhecido. Cole um link de playlist/álbum do Spotify ou YouTube Music.");
@@ -188,23 +231,24 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (string.IsNullOrWhiteSpace(trimmedName))
             return new PlaylistImportResult(false, null, "Digite um nome para a playlist ou cole um link do Spotify/YouTube.");
 
-        var blank = new Playlist
+        var custom = new Playlist
         {
             Id = $"custom:pl:{Guid.NewGuid():N}"[..20],
             Title = trimmedName,
-            Subtitle = "Playlist local · Aoidos",
+            Subtitle = extraTracks.Count > 0 ? $"Aoidos · {extraTracks.Count} faixas" : "Playlist · Aoidos",
             Description = "Playlist criada no Aoidos.",
             Category = "Sua playlist",
-            SourceId = "custom",
-            Tracks = Array.Empty<Track>(),
+            SourceId = "aoidos",
+            Tracks = extraTracks.ToList(),
             AccentHex = "#D4A574",
-            CoverStartHex = "#2B323D",
-            CoverEndHex = "#101318",
-            Monogram = MakeMonogram(trimmedName)
+            CoverStartHex = "#1B212A",
+            CoverEndHex = "#0E1115",
+            Monogram = MakeMonogram(trimmedName),
+            ArtworkUrl = coverOverride
         };
 
-        CustomPlaylists.SavePlaylist(blank);
-        return new PlaylistImportResult(true, blank, $"Playlist \"{blank.Title}\" criada!");
+        CustomPlaylists.SavePlaylist(custom);
+        return new PlaylistImportResult(true, custom, $"Playlist \"{custom.Title}\" criada!");
     }
 
     /// <summary>
@@ -346,11 +390,20 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
     public async Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default)
     {
         var custom = CustomPlaylists.LoadAll();
+        var aoidosLiked = CreateAoidosCurtidasSummary();
+
+        var merged = new List<Playlist> { aoidosLiked };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { aoidosLiked.Id };
 
         if (!IsUnifiedMode)
         {
             var single = await ActiveSingle.GetUserPlaylistsAsync(ct).ConfigureAwait(false);
-            return custom.Concat(single).ToList();
+            foreach (var pl in custom.Concat(single))
+            {
+                if (seen.Add(pl.Id))
+                    merged.Add(pl);
+            }
+            return ApplySavedPlaylistOrder(merged);
         }
 
         var ytTask = YouTube.GetUserPlaylistsAsync(ct);
@@ -360,20 +413,69 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
 
         await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
 
-        var merged = new List<Playlist>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Keep Aoidos Curtidas, Curtidas · YouTube, and Curtidas · Spotify neatly separated!
+        var ytPlaylists = ytTask.Result.Select(NormalizeYouTubeLikedPlaylist).ToList();
+        var spPlaylists = spTask.Result;
 
-        foreach (var pl in custom.Concat(ytTask.Result).Concat(spTask.Result))
+        // Place source-specific Curtidas right under Aoidos Curtidas by default (user can drag-reorder freely)
+        foreach (var pl in ytPlaylists.Where(p => p.IsLikedCollection).Concat(spPlaylists.Where(p => p.IsLikedCollection)))
         {
             if (seen.Add(pl.Id))
                 merged.Add(pl);
         }
 
-        return merged;
+        foreach (var pl in custom.Concat(ytPlaylists).Concat(spPlaylists))
+        {
+            if (seen.Add(pl.Id))
+                merged.Add(pl);
+        }
+
+        return ApplySavedPlaylistOrder(merged);
     }
 
     public async Task<Playlist?> GetPlaylistByIdAsync(string playlistId, CancellationToken ct = default)
     {
+        if (playlistId.Equals("aoidos:liked", StringComparison.OrdinalIgnoreCase))
+        {
+            var aoidosOnly = LikedTracks.LoadLikedTracks();
+            return new Playlist
+            {
+                Id = "aoidos:liked",
+                Title = "Curtidas",
+                Subtitle = aoidosOnly.Count > 0 ? $"Aoidos · {aoidosOnly.Count} faixas" : "Aoidos · Nenhuma faixa ainda",
+                Description = "Músicas que você curtiu diretamente no Aoidos.",
+                Category = "Aoidos",
+                SourceId = "aoidos",
+                Tracks = aoidosOnly,
+                IsLikedCollection = true,
+                AccentHex = "#D4A574",
+                CoverStartHex = "#1B212A",
+                CoverEndHex = "#0E1115",
+                Monogram = "M1"
+            };
+        }
+
+        if (playlistId.Equals("VLLM", StringComparison.OrdinalIgnoreCase) ||
+            playlistId.Equals("LM", StringComparison.OrdinalIgnoreCase))
+        {
+            var ytLiked = await YouTube.GetLikedTracksAsync(ct).ConfigureAwait(false);
+            return new Playlist
+            {
+                Id = "VLLM",
+                Title = "Curtidas · YouTube",
+                Subtitle = ytLiked.Count > 0 ? $"YouTube Music · {ytLiked.Count} faixas" : "YouTube Music",
+                Description = "Faixas marcadas como gostei na sua conta do YouTube Music.",
+                Category = "YouTube Music",
+                SourceId = "youtube-music",
+                Tracks = ytLiked,
+                IsLikedCollection = true,
+                AccentHex = "#D4A574",
+                CoverStartHex = "#2A241E",
+                CoverEndHex = "#101318",
+                Monogram = "★"
+            };
+        }
+
         if (playlistId.StartsWith("custom:", StringComparison.OrdinalIgnoreCase))
             return CustomPlaylists.GetById(playlistId);
 
@@ -392,7 +494,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
     public async Task<IReadOnlyList<Track>> GetMostPlayedAsync(CancellationToken ct = default)
     {
         if (!IsUnifiedMode)
-            return await ActiveSingle.GetMostPlayedAsync(ct).ConfigureAwait(false);
+            return ApplyLikedState(await ActiveSingle.GetMostPlayedAsync(ct).ConfigureAwait(false));
 
         var ytTask = YouTube.GetMostPlayedAsync(ct);
         var spTask = Spotify.IsConnected
@@ -400,21 +502,125 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
             : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
 
         await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
-        return InterleaveDeduplicated(spTask.Result, ytTask.Result, 40);
+        return ApplyLikedState(InterleaveDeduplicated(spTask.Result, ytTask.Result, 40));
     }
 
     public async Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default)
     {
+        var localLiked = LikedTracks.LoadLikedTracks();
+
+        IReadOnlyList<Track> remoteTracks;
         if (!IsUnifiedMode)
-            return await ActiveSingle.GetLikedTracksAsync(ct).ConfigureAwait(false);
+        {
+            remoteTracks = await ActiveSingle.GetLikedTracksAsync(ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var ytTask = YouTube.GetLikedTracksAsync(ct);
+            var spTask = Spotify.IsConnected
+                ? Spotify.GetLikedTracksAsync(ct)
+                : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
+            await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
+            remoteTracks = InterleaveDeduplicated(spTask.Result, ytTask.Result, 100);
+        }
 
-        var ytTask = YouTube.GetLikedTracksAsync(ct);
-        var spTask = Spotify.IsConnected
-            ? Spotify.GetLikedTracksAsync(ct)
-            : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
+        var result = new List<Track>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
-        return InterleaveDeduplicated(spTask.Result, ytTask.Result, 80);
+        foreach (var t in localLiked.Concat(remoteTracks))
+        {
+            if (LikedTracks.IsExplicitlyUnliked(t.Id))
+                continue;
+
+            t.IsLiked = true;
+            if (seen.Add(BuildTrackDedupeKey(t)))
+                result.Add(t);
+        }
+
+        return result;
+    }
+
+    private Playlist CreateAoidosCurtidasSummary()
+    {
+        var localCount = LikedTracks.LoadLikedTracks().Count;
+        return new Playlist
+        {
+            Id = "aoidos:liked",
+            Title = "Curtidas",
+            Subtitle = localCount > 0 ? $"Aoidos · {localCount} faixas" : "Aoidos · Suas curtidas",
+            Description = "Músicas que você curtiu diretamente no Aoidos.",
+            Category = "Aoidos",
+            SourceId = "aoidos",
+            Tracks = Array.Empty<Track>(),
+            IsLikedCollection = true,
+            AccentHex = "#D4A574",
+            CoverStartHex = "#1B212A",
+            CoverEndHex = "#0E1115",
+            Monogram = "M1"
+        };
+    }
+
+    private static Playlist NormalizeYouTubeLikedPlaylist(Playlist pl)
+    {
+        if (!pl.IsLikedCollection)
+            return pl;
+
+        return new Playlist
+        {
+            Id = pl.Id,
+            Title = "Curtidas · YouTube",
+            Subtitle = "YouTube Music",
+            Description = pl.Description,
+            Category = "YouTube Music",
+            SourceId = "youtube-music",
+            Tracks = pl.Tracks,
+            IsLikedCollection = true,
+            AccentHex = "#D4A574",
+            CoverStartHex = "#2A241E",
+            CoverEndHex = "#101318",
+            Monogram = "★",
+            ArtworkUrl = pl.ArtworkUrl
+        };
+    }
+
+    private List<Playlist> ApplySavedPlaylistOrder(List<Playlist> playlists)
+    {
+        if (_prefs.PlaylistOrder.Count == 0)
+            return playlists;
+
+        var orderMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < _prefs.PlaylistOrder.Count; i++)
+            orderMap[_prefs.PlaylistOrder[i]] = i;
+
+        return playlists
+            .Select((pl, idx) => (pl, rank: orderMap.TryGetValue(pl.Id, out var r) ? r : 10000 + idx))
+            .OrderBy(x => x.rank)
+            .Select(x => x.pl)
+            .ToList();
+    }
+
+    private IReadOnlyList<Track> ApplyLikedState(IReadOnlyList<Track> tracks)
+    {
+        foreach (var t in tracks)
+        {
+            if (LikedTracks.IsExplicitlyLiked(t.Id))
+                t.IsLiked = true;
+            else if (LikedTracks.IsExplicitlyUnliked(t.Id))
+                t.IsLiked = false;
+        }
+        return tracks;
+    }
+
+    private static List<Track> MergeTrackLists(IReadOnlyList<Track> primary, IReadOnlyList<Track> extra)
+    {
+        var result = new List<Track>(primary.Count + extra.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in primary.Concat(extra))
+        {
+            if (seen.Add(BuildTrackDedupeKey(t)))
+                result.Add(t);
+        }
+        return result;
     }
 
     public async Task<IReadOnlyList<Track>> GetHistoryTracksAsync(CancellationToken ct = default)

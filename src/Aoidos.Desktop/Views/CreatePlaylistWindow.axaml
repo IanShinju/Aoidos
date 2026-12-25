@@ -1,0 +1,329 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Aoidos.Desktop.ViewModels"
+        xmlns:controls="using:Aoidos.Desktop.Controls"
+        x:Class="Aoidos.Desktop.Views.CreatePlaylistWindow"
+        x:DataType="vm:CreatePlaylistViewModel"
+        Title="Nova playlist — Aoidos"
+        Icon="avares://Aoidos/Assets/aoidos.ico"
+        Width="580"
+        Height="660"
+        MinWidth="520"
+        MinHeight="560"
+        CanResize="True"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        Background="{DynamicResource BrushOverlayBg}">
+
+  <Border BorderBrush="{DynamicResource BrushBorderDefault}"
+          BorderThickness="1"
+          CornerRadius="4"
+          Background="{DynamicResource BrushOverlayBg}">
+    <Grid RowDefinitions="46,Auto,*,Auto">
+
+      <!-- ROW 0: Minimal Draggable Titlebar -->
+      <Border Grid.Row="0"
+              Name="HeaderDragRegion"
+              Background="{DynamicResource BrushCanvasBg}"
+              BorderBrush="{DynamicResource BrushBorderSubtle}"
+              BorderThickness="0,0,0,1"
+              Padding="18,0,10,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsHitTestVisible="False">
+            <PathIcon Data="{StaticResource IconBrandAoidos}" Width="16" Height="16" Foreground="{DynamicResource BrushAccent}" />
+            <TextBlock Text="Nova playlist"
+                       FontSize="14.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushTextPrimary}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <Button Grid.Column="1"
+                  Classes="window-caption window-close"
+                  Width="32"
+                  Height="28"
+                  Click="OnCancelClick"
+                  ToolTip.Tip="Fechar (Esc)">
+            <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- ROW 1: Photo Picker (Upload / Drop / Ctrl+V) + Name & Optional Import Link -->
+      <Grid Grid.Row="1" ColumnDefinitions="134,*" Margin="20,18,20,14">
+
+        <!-- Cover Photo Drop / Click / Paste Target (STRICTLY PHOTOS ONLY) -->
+        <StackPanel Grid.Column="0" Spacing="6" VerticalAlignment="Top">
+          <Border Name="PhotoDropZone"
+                  Width="120"
+                  Height="120"
+                  CornerRadius="4"
+                  Background="{DynamicResource BrushCardBg}"
+                  BorderBrush="{DynamicResource BrushBorderDefault}"
+                  BorderThickness="1"
+                  ClipToBounds="True"
+                  Cursor="Hand"
+                  DragDrop.AllowDrop="True"
+                  HorizontalAlignment="Left"
+                  ToolTip.Tip="Clique para escolher uma foto, arraste uma imagem ou pressione Ctrl+V">
+            <Grid>
+              <!-- Empty Photo Placeholder -->
+              <StackPanel VerticalAlignment="Center"
+                          HorizontalAlignment="Center"
+                          Spacing="6"
+                          IsVisible="{Binding !HasCoverPreview}">
+                <PathIcon Data="{StaticResource IconImageStatic}"
+                          Width="24"
+                          Height="24"
+                          Foreground="{DynamicResource BrushAccent}"
+                          Opacity="0.78"
+                          HorizontalAlignment="Center" />
+                <TextBlock Text="Escolher foto"
+                           FontSize="11.5"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource BrushTextSecondary}"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="Arraste ou Ctrl+V"
+                           FontSize="10"
+                           Foreground="{DynamicResource BrushTextMuted}"
+                           HorizontalAlignment="Center" />
+              </StackPanel>
+
+              <!-- Selected / Pasted Photo Preview -->
+              <Image Source="{Binding CoverPreview}"
+                     Stretch="UniformToFill"
+                     IsVisible="{Binding HasCoverPreview}" />
+            </Grid>
+          </Border>
+
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left">
+            <Button Classes="text-link"
+                    Padding="0"
+                    FontSize="11"
+                    Content="Colar foto"
+                    Click="OnPastePhotoClick" />
+            <Button Classes="text-link"
+                    Padding="0"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushTextMuted}"
+                    Content="Remover"
+                    Command="{Binding ClearCoverCommand}"
+                    IsVisible="{Binding HasCoverPreview}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Name & Optional Spotify/YouTube Link -->
+        <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Center">
+          <StackPanel Spacing="5">
+            <TextBlock Text="Nome da playlist"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushTextSecondary}" />
+            <TextBox Name="NameTextBox"
+                     Text="{Binding PlaylistName, Mode=TwoWay}"
+                     Watermark="Ex.: Foco noturno, Viagem, Favoritas..."
+                     Background="{DynamicResource BrushCanvasBg}"
+                     BorderBrush="{DynamicResource BrushBorderDefault}"
+                     BorderThickness="1"
+                     CornerRadius="4"
+                     Foreground="{DynamicResource BrushTextPrimary}"
+                     FontSize="13.5"
+                     Padding="10,8" />
+          </StackPanel>
+
+          <StackPanel Spacing="5">
+            <TextBlock Text="Importar link do Spotify ou YouTube (opcional)"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushTextSecondary}" />
+            <TextBox Text="{Binding ImportLinkUrl, Mode=TwoWay}"
+                     Watermark="https://open.spotify.com/playlist/... ou music.youtube.com/playlist?list=..."
+                     Background="{DynamicResource BrushCanvasBg}"
+                     BorderBrush="{DynamicResource BrushBorderDefault}"
+                     BorderThickness="1"
+                     CornerRadius="4"
+                     Foreground="{DynamicResource BrushTextPrimary}"
+                     FontSize="12"
+                     Padding="10,7" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+
+      <!-- ROW 2: Track Picker (Most Played + Integrated Search Bar & Button) -->
+      <Border Grid.Row="2"
+              BorderBrush="{DynamicResource BrushBorderSubtle}"
+              BorderThickness="0,1,0,1"
+              Background="{DynamicResource BrushViewportBg}"
+              Padding="20,14,20,10">
+        <Grid RowDefinitions="Auto,Auto,*">
+
+          <!-- Search Box + Explicit Search Button -->
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <Border Grid.Column="0"
+                    Height="34"
+                    CornerRadius="4"
+                    Background="{DynamicResource BrushCardBg}"
+                    BorderBrush="{DynamicResource BrushBorderDefault}"
+                    BorderThickness="1"
+                    Padding="10,0,6,0"
+                    Margin="0,0,8,0">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <PathIcon Grid.Column="0"
+                          Data="{StaticResource IconSearch}"
+                          Width="13"
+                          Height="13"
+                          Foreground="{DynamicResource BrushTextMuted}"
+                          VerticalAlignment="Center" />
+                <TextBox Grid.Column="1"
+                         Name="TrackSearchBox"
+                         Classes="search-input"
+                         Watermark="Pesquisar músicas para adicionar..."
+                         Text="{Binding SearchQuery, Mode=TwoWay}" />
+                <Button Grid.Column="2"
+                        Classes="icon-btn"
+                        Width="22"
+                        Height="22"
+                        Command="{Binding ClearSearchCommand}"
+                        IsVisible="{Binding SearchQuery, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                  <PathIcon Data="{StaticResource IconClear}" Width="10" Height="10" />
+                </Button>
+              </Grid>
+            </Border>
+
+            <Button Grid.Column="1"
+                    Classes="ghost-pill"
+                    Height="34"
+                    Padding="14,0"
+                    FontSize="12.5"
+                    Content="Pesquisar"
+                    Command="{Binding SearchTracksCommand}"
+                    IsEnabled="{Binding !IsSearching}" />
+          </Grid>
+
+          <!-- Section Header + Selected Count -->
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="2,0,2,8">
+            <TextBlock Grid.Column="0"
+                       Text="{Binding ListSectionTitle}"
+                       FontSize="10.5"
+                       FontWeight="SemiBold"
+                       LetterSpacing="1"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding SelectedCountLabel}"
+                       FontSize="11.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushAccent}"
+                       VerticalAlignment="Center" />
+          </Grid>
+
+          <!-- Virtualized Selectable Track List -->
+          <ListBox Grid.Row="2"
+                   Classes="flat-track-list"
+                   ItemsSource="{Binding DisplayedTracks}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:SelectableTrackItem">
+                <Button Classes="track-row"
+                        Height="48"
+                        Padding="6,0"
+                        Command="{Binding ToggleCommand}">
+                  <Grid ColumnDefinitions="28,44,*,22,44">
+                    <!-- Clean Minimal Selection Checkbox Indicator -->
+                    <Border Grid.Column="0"
+                            Width="16"
+                            Height="16"
+                            CornerRadius="3"
+                            BorderThickness="1.5"
+                            BorderBrush="{DynamicResource BrushBorderHover}"
+                            Background="Transparent"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding !IsSelected}" />
+                    <Border Grid.Column="0"
+                            Width="16"
+                            Height="16"
+                            CornerRadius="3"
+                            Background="{DynamicResource BrushAccent}"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding IsSelected}">
+                      <TextBlock Text="✓"
+                                 FontSize="11"
+                                 FontWeight="Bold"
+                                 Foreground="{DynamicResource BrushOnAccent}"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center" />
+                    </Border>
+
+                    <controls:CoverArtControl Grid.Column="1"
+                                              Width="34"
+                                              Height="34"
+                                              HorizontalAlignment="Left"
+                                              ImageUrl="{Binding ArtworkUrl}"
+                                              StartHex="{Binding StartHex}"
+                                              EndHex="{Binding EndHex}"
+                                              Monogram="{Binding Monogram}"
+                                              MonogramFontSize="11"
+                                              ArtCornerRadius="3" />
+
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1" Margin="0,0,8,0">
+                      <TextBlock Text="{Binding Title}"
+                                 FontSize="13"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource BrushTextPrimary}"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Artist}"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource BrushTextSecondary}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <Panel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center">
+                      <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                      <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                      <PathIcon Data="{StaticResource IconSourceLocal}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                    </Panel>
+
+                    <TextBlock Grid.Column="4"
+                               Text="{Binding DurationFormatted}"
+                               FontSize="11"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+        </Grid>
+      </Border>
+
+      <!-- ROW 3: Footer Status + Cancel / Create Buttons -->
+      <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="20,14">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding StatusMessage}"
+                   FontSize="12"
+                   Foreground="{DynamicResource BrushAccent}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="0,0,12,0" />
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <Button Classes="ghost-pill"
+                  Height="34"
+                  Content="Cancelar"
+                  Click="OnCancelClick" />
+          <Button Classes="gold-pill"
+                  Height="34"
+                  Content="Criar playlist"
+                  Command="{Binding CreatePlaylistCommand}"
+                  IsEnabled="{Binding !IsSaving}" />
+        </StackPanel>
+      </Grid>
+
+    </Grid>
+  </Border>
+</Window>

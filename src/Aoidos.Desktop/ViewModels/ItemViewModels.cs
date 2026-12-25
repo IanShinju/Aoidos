@@ -102,11 +102,13 @@ public sealed partial class PlaylistCardViewModel : ViewModelBase
     public bool IsLikedCollection => Playlist.IsLikedCollection;
 
     public string SourceId => Playlist.SourceId;
+    public bool IsAoidosSource => SourceId.Equals("aoidos", StringComparison.OrdinalIgnoreCase);
     public bool IsSpotifySource => SourceId.Equals("spotify", StringComparison.OrdinalIgnoreCase);
     public bool IsYouTubeSource => SourceId.Equals("youtube-music", StringComparison.OrdinalIgnoreCase);
     public bool IsLocalSource => SourceId.Equals("local", StringComparison.OrdinalIgnoreCase);
     public string SourceTooltip => SourceId switch
     {
+        "aoidos" => "Playlist do Aoidos",
         "spotify" => "Playlist do Spotify",
         "local" => "Pasta local offline",
         "custom" => "Playlist criada no Aoidos",

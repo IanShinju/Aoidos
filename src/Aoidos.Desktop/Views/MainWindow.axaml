@@ -163,7 +163,7 @@
       </Border>
 
       <!-- ROW 1: Main 3-Column Shell (Collapsible Sidebar | Fluid Viewport | Collapsible Artwork & Lyrics) -->
-      <Grid Grid.Row="1" ColumnDefinitions="Auto, *, Auto">
+      <Grid Grid.Row="1" ColumnDefinitions="Auto, *, Auto" ClipToBounds="True">
 
         <!-- Left Collapsible Sidebar (216px text-only <-> 56px icon-only) -->
         <Border Grid.Column="0"
@@ -598,91 +598,6 @@
               <Slider Grid.Column="1" Classes="slim-slider" Minimum="-12" Maximum="12" Value="{Binding Band4, Mode=TwoWay}" />
               <TextBlock Grid.Column="2" Text="{Binding Band4Label}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             </Grid>
-          </StackPanel>
-
-        </StackPanel>
-      </Border>
-    </Grid>
-
-    <!-- Inline Modal Overlay 3: Create Playlist or Import Spotify / YouTube Link -->
-    <Grid Background="#B806080B"
-          IsVisible="{Binding IsCreatePlaylistModalOpen}">
-      <Border Width="456"
-              VerticalAlignment="Center"
-              HorizontalAlignment="Center"
-              Background="{DynamicResource BrushOverlayBg}"
-              BorderBrush="{DynamicResource BrushBorderDefault}"
-              BorderThickness="1"
-              CornerRadius="4"
-              Padding="22">
-        <StackPanel Spacing="14">
-
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0"
-                       Text="Nova playlist"
-                       FontSize="16"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource BrushTextPrimary}"
-                       VerticalAlignment="Center" />
-            <Button Grid.Column="1"
-                    Classes="icon-btn"
-                    Width="28"
-                    Height="28"
-                    Command="{Binding CloseCreatePlaylistModalCommand}">
-              <PathIcon Data="{StaticResource IconClear}" Width="12" Height="12" />
-            </Button>
-          </Grid>
-
-          <StackPanel Spacing="6">
-            <TextBlock Text="Nome da playlist (opcional ao importar link)"
-                       FontSize="12"
-                       Foreground="{DynamicResource BrushTextSecondary}" />
-            <TextBox Text="{Binding NewPlaylistName, Mode=TwoWay}"
-                     Watermark="Ex.: Foco noturno, Favoritas..."
-                     Background="{DynamicResource BrushCanvasBg}"
-                     BorderBrush="{DynamicResource BrushBorderDefault}"
-                     BorderThickness="1"
-                     CornerRadius="4"
-                     Foreground="{DynamicResource BrushTextPrimary}"
-                     FontSize="13"
-                     Padding="10,8" />
-          </StackPanel>
-
-          <StackPanel Spacing="6">
-            <TextBlock Text="Importar link do Spotify ou YouTube Music (opcional)"
-                       FontSize="12"
-                       Foreground="{DynamicResource BrushTextSecondary}" />
-            <TextBox Text="{Binding ImportPlaylistUrl, Mode=TwoWay}"
-                     Watermark="https://open.spotify.com/playlist/... ou music.youtube.com/playlist?list=..."
-                     Background="{DynamicResource BrushCanvasBg}"
-                     BorderBrush="{DynamicResource BrushBorderDefault}"
-                     BorderThickness="1"
-                     CornerRadius="4"
-                     Foreground="{DynamicResource BrushTextPrimary}"
-                     FontSize="12.5"
-                     Padding="10,8" />
-            <TextBlock Text="Traz automaticamente todas as faixas e toca usando sua redundância de áudio (Local → YouTube → Audius)."
-                       FontSize="11"
-                       Foreground="{DynamicResource BrushTextMuted}"
-                       TextWrapping="Wrap" />
-          </StackPanel>
-
-          <TextBlock Text="{Binding CreatePlaylistStatusMessage}"
-                     FontSize="12"
-                     Foreground="{DynamicResource BrushSecondaryAccent}"
-                     TextWrapping="Wrap"
-                     IsVisible="{Binding CreatePlaylistStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
-            <Button Classes="ghost-pill"
-                    Height="32"
-                    Content="Cancelar"
-                    Command="{Binding CloseCreatePlaylistModalCommand}" />
-            <Button Classes="gold-pill"
-                    Height="32"
-                    Content="Criar / Importar"
-                    Command="{Binding CreateOrImportPlaylistCommand}"
-                    IsEnabled="{Binding !IsImportingPlaylist}" />
           </StackPanel>
 
         </StackPanel>

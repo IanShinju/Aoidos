@@ -35,6 +35,7 @@ public sealed class UserPreferences
     public string ActiveSourceId { get; set; } = "unified";
     public string SpotifyClientId { get; set; } = string.Empty;
     public List<string> LocalMusicFolders { get; set; } = [];
+    public List<string> PlaylistOrder { get; set; } = [];
     public EqualizerSettings Equalizer { get; set; } = new();
 }
 

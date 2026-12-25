@@ -35,11 +35,17 @@ public partial class MainWindow : Window
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_vm is not null)
+        {
             _vm.PickLocalFolderRequested -= OnPickLocalFolderRequested;
+            _vm.CreatePlaylistWindowRequested -= OnCreatePlaylistWindowRequested;
+        }
 
         _vm = DataContext as MainWindowViewModel;
         if (_vm is not null)
+        {
             _vm.PickLocalFolderRequested += OnPickLocalFolderRequested;
+            _vm.CreatePlaylistWindowRequested += OnCreatePlaylistWindowRequested;
+        }
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
@@ -159,6 +165,18 @@ public partial class MainWindow : Window
     {
         _mediaKeyHook?.Dispose();
         _mediaKeyHook = null;
+    }
+
+    private async void OnCreatePlaylistWindowRequested()
+    {
+        if (_vm is null)
+            return;
+
+        var dialogVm = _vm.CreateNewPlaylistViewModel();
+        var dialog = new CreatePlaylistWindow { DataContext = dialogVm };
+        var created = await dialog.ShowDialog<Aoidos.Core.Models.Playlist?>(this);
+        if (created is not null)
+            await _vm.OnPlaylistCreatedFromWindowAsync(created);
     }
 
     private async void OnPickLocalFolderRequested()
