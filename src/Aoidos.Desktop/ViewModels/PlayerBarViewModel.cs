@@ -138,7 +138,17 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     private string _memoryTooltip = "Consumo real de RAM do processo nativo Aoidos";
 
     [ObservableProperty]
+    private string _statusPillTooltip = "Consumo real de RAM do processo nativo Aoidos";
+
+    [ObservableProperty]
     private string? _audioStatusText;
+
+    private void RefreshStatusPillTooltip()
+    {
+        StatusPillTooltip = string.IsNullOrWhiteSpace(AudioStatusText)
+            ? MemoryTooltip
+            : $"{AudioStatusText}\n{MemoryTooltip}";
+    }
 
     partial void OnVolumeChanged(double value)
     {
@@ -298,7 +308,11 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
 
     private void OnEngineStatusChanged(string? status)
     {
-        Dispatcher.UIThread.Post(() => AudioStatusText = status);
+        Dispatcher.UIThread.Post(() =>
+        {
+            AudioStatusText = status;
+            RefreshStatusPillTooltip();
+        });
     }
 
     private void OnQueueChanged()
@@ -325,6 +339,7 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         var managedMb = GC.GetTotalMemory(forceFullCollection: false) / (1024.0 * 1024.0);
         MemoryUsageLabel = $"{wsMb:F0} MB";
         MemoryTooltip = $"RAM processo (Working Set): {wsMb:F0} MB · Heap .NET: {managedMb:F0} MB";
+        RefreshStatusPillTooltip();
     }
 
     private static string FormatTime(TimeSpan ts) =>

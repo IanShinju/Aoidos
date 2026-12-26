@@ -66,6 +66,36 @@ public sealed class YtDlpStreamResolver
         return null;
     }
 
+    public bool IsInCacheDirectory(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return false;
+
+        try
+        {
+            var fullFile = Path.GetFullPath(filePath);
+            var fullCache = Path.GetFullPath(_cacheDir);
+            if (!fullCache.EndsWith(Path.DirectorySeparatorChar))
+                fullCache += Path.DirectorySeparatorChar;
+            return fullFile.StartsWith(fullCache, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void InvalidateFile(string? filePath)
+    {
+        if (!IsInCacheDirectory(filePath) || string.IsNullOrWhiteSpace(filePath))
+            return;
+
+        if (File.Exists(filePath))
+        {
+            try { File.Delete(filePath); } catch { }
+        }
+    }
+
     public void InvalidateCache(string videoId)
     {
         var safeId = SanitizeCacheKey(videoId);
@@ -131,7 +161,7 @@ public sealed class YtDlpStreamResolver
             var stagingPrefix = Path.Combine(_tempDir, $"dl_{safeId}_{Guid.NewGuid():N}");
             var outTemplate = stagingPrefix + ".%(ext)s";
 
-            // Prefer progressive non-DASH M4A (itag 140 / m4a) which Windows MediaFoundation decodes natively
+            // Prefer AAC in M4A/MP4 containers (MediaFoundation-native); sanitize DASH edit lists below.
             var args = new List<string>
             {
                 "--no-playlist",
@@ -139,7 +169,7 @@ public sealed class YtDlpStreamResolver
                 "--no-check-certificates",
                 "--js-runtimes", "node",
                 "--remote-components", "ejs:github",
-                "-f", "140/bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio/best",
+                "-f", "140/bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a][protocol=https]/bestaudio[ext=mp3]/18/best[ext=mp4][acodec!=none]/bestaudio/best",
                 "--print", "after_move:filepath",
                 "-o", outTemplate
             };
@@ -167,6 +197,12 @@ public sealed class YtDlpStreamResolver
             var ext = Path.GetExtension(downloadedPath).TrimStart('.');
             if (string.IsNullOrWhiteSpace(ext))
                 ext = "m4a";
+
+            if (ext.Equals("m4a", StringComparison.OrdinalIgnoreCase) ||
+                ext.Equals("mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                Mp4DashSanitizer.NeutralizeFragmentedEditLists(downloadedPath);
+            }
 
             var finalCachePath = Path.Combine(_cacheDir, $"{safeId}.{ext}");
             File.Move(downloadedPath, finalCachePath, overwrite: true);

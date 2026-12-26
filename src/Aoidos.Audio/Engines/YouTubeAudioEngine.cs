@@ -316,16 +316,48 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             if (ct.IsCancellationRequested)
                 return;
 
-            var reader = OpenAndVerifyReader(localFile);
+            var reader = OpenAndVerifyReaderWithHeal(localFile, out var failureDetail);
             if (reader is null && string.IsNullOrEmpty(track.LocalFilePath))
             {
                 _resolver.InvalidateCache(track.Id);
+                _resolver.InvalidateFile(localFile);
                 localFile = await ResolveAudioFileWithRedundancyAsync(track, msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
-                reader = OpenAndVerifyReader(localFile);
+                reader = OpenAndVerifyReaderWithHeal(localFile, out failureDetail);
+            }
+
+            if (reader is null && string.IsNullOrEmpty(track.LocalFilePath))
+            {
+                // Never leave an unplayable file poisoned in cache
+                _resolver.InvalidateFile(localFile);
+
+                // Layer 4 fallback if the primary downloaded container was unsupported (e.g. webm/opus)
+                if (_fallbackResolver is not null && string.IsNullOrEmpty(track.DirectStreamUrl))
+                {
+                    StatusChanged?.Invoke("Tentando fonte alternativa...");
+                    var alt = await _fallbackResolver(track, true, ct).ConfigureAwait(false);
+                    string? altFile = null;
+                    if (!string.IsNullOrEmpty(alt.LocalFilePath) && File.Exists(alt.LocalFilePath))
+                        altFile = alt.LocalFilePath;
+                    else if (!string.IsNullOrEmpty(alt.DirectStreamUrl))
+                        altFile = await DownloadDirectStreamToCacheAsync(track.Id, alt.DirectStreamUrl, ct).ConfigureAwait(false);
+
+                    if (!string.IsNullOrEmpty(altFile))
+                    {
+                        reader = OpenAndVerifyReaderWithHeal(altFile, out failureDetail);
+                        if (reader is null)
+                            _resolver.InvalidateFile(altFile);
+                    }
+                }
             }
 
             if (reader is null)
-                throw new InvalidDataException("Formato de áudio não suportado pelo Windows Media Foundation.");
+            {
+                var ext = Path.GetExtension(localFile).TrimStart('.').ToUpperInvariant();
+                var detail = string.IsNullOrWhiteSpace(failureDetail)
+                    ? (string.IsNullOrWhiteSpace(ext) ? string.Empty : $" ({ext})")
+                    : $" ({(string.IsNullOrWhiteSpace(ext) ? string.Empty : ext + " · ")}{failureDetail})";
+                throw new InvalidDataException($"Formato de áudio não suportado pelo Windows Media Foundation{detail}.");
+            }
 
             if (ct.IsCancellationRequested)
             {
@@ -473,7 +505,24 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         return dest;
     }
 
-    private static MediaFoundationReader? OpenAndVerifyReader(string filePath)
+    private MediaFoundationReader? OpenAndVerifyReaderWithHeal(string filePath, out string? failureDetail)
+    {
+        // Self-heal cached YouTube DASH M4A/MP4 files whose edts/elst box triggers the
+        // Windows Media Foundation immediate-EOF bug (including files cached before this fix).
+        if (_resolver.IsInCacheDirectory(filePath))
+        {
+            var ext = Path.GetExtension(filePath);
+            if (ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase) ||
+                ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                Mp4DashSanitizer.NeutralizeFragmentedEditLists(filePath);
+            }
+        }
+
+        return OpenAndVerifyReader(filePath, out failureDetail);
+    }
+
+    private static MediaFoundationReader? OpenAndVerifyReader(string filePath, out string? failureDetail)
     {
         MediaFoundationReader? reader = null;
         try
@@ -484,15 +533,18 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             if (read <= 0)
             {
                 reader.Dispose();
+                failureDetail = "0 bytes lidos";
                 return null;
             }
 
             reader.Position = 0;
+            failureDetail = null;
             return reader;
         }
-        catch
+        catch (Exception ex)
         {
             reader?.Dispose();
+            failureDetail = ex.Message;
             return null;
         }
     }
@@ -519,9 +571,12 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 var file = await ResolveAudioFileWithRedundancyAsync(track, onStatus: null, ct).ConfigureAwait(false);
 
                 // Validate cached file silently so only playable tracks stay in cache
-                using var check = OpenAndVerifyReader(file);
+                using var check = OpenAndVerifyReaderWithHeal(file, out _);
                 if (check is null && string.IsNullOrEmpty(track.LocalFilePath))
+                {
                     _resolver.InvalidateCache(track.Id);
+                    _resolver.InvalidateFile(file);
+                }
             }
             catch (OperationCanceledException)
             {
