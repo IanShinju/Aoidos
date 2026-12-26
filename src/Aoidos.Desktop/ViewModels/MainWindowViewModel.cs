@@ -19,12 +19,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly UserPreferences _preferences;
     private readonly LocalPreferencesStore _prefsStore;
     private readonly DiscordRichPresenceService? _discordRpc;
+    private readonly PlayHistoryRecorder _playHistoryRecorder;
     private readonly AppUpdateService _updateService = new();
     private UpdateReleaseInfo? _latestRelease;
     private readonly Stack<NavEntry> _backStack = new();
     private readonly Stack<NavEntry> _forwardStack = new();
     private NavEntry _currentEntry;
     private bool _topPlayedLoaded;
+    private int _topPlayedVersion;
     private bool _libraryLoaded;
 
     public MainWindowViewModel(
@@ -97,11 +99,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             suggestion => SearchQuery = suggestion,
             GetPlaybackState);
 
-        PlaylistDetailViewModel = new PlaylistDetailViewModel(
-            PlayTrackWithContextAsync,
-            PlayPlaylistAsync,
-            ToggleLikeAsync,
-            GetPlaybackState);
+        PlaylistDetailViewModel = CreatePlaylistPage();
+        _playHistoryRecorder = new PlayHistoryRecorder(engine, router.PlayHistory, () => _preferences.SavePlayHistory);
+        _savePlayHistory = preferences.SavePlayHistory;
 
         _currentEntry = new NavEntry("Home", HomeViewModel, null);
         _currentViewModel = HomeViewModel;
@@ -119,7 +119,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public TopPlayedViewModel TopPlayedViewModel { get; }
     public LibraryViewModel LibraryViewModel { get; }
     public SearchViewModel SearchViewModel { get; }
-    public PlaylistDetailViewModel PlaylistDetailViewModel { get; }
+    public PlaylistDetailViewModel PlaylistDetailViewModel { get; private set; }
 
     public ObservableCollection<PlaylistCardViewModel> SidebarPlaylists { get; } = [];
 
@@ -300,6 +300,52 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _prefsStore.Save(_preferences);
     }
 
+    [ObservableProperty]
+    private bool _savePlayHistory;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ClearPlayHistoryLabel))]
+    private bool _isConfirmingHistoryClear;
+
+    public string ClearPlayHistoryLabel => IsConfirmingHistoryClear ? "Apagar mesmo?" : "Apagar";
+    public bool HasPlayHistory => _router.PlayHistory.Count > 0;
+    public string PlayHistorySubtitle => _router.PlayHistory.Count switch
+    {
+        0 => "Fica só neste PC. Alimenta Mais ouvidas e Seu momento",
+        1 => "1 faixa guardada, só neste PC",
+        var count => $"{count} faixas guardadas, só neste PC"
+    };
+
+    partial void OnSavePlayHistoryChanged(bool value)
+    {
+        _preferences.SavePlayHistory = value;
+        _prefsStore.Save(_preferences);
+    }
+
+    // Erasing cannot be undone, so the first click only asks
+    [RelayCommand]
+    private void ClearPlayHistory()
+    {
+        if (!IsConfirmingHistoryClear)
+        {
+            IsConfirmingHistoryClear = true;
+            return;
+        }
+
+        _router.PlayHistory.Clear();
+        _router.GeneratedPlaylists.Clear(); // they were made from it
+        HomeViewModel.ShowCached();
+        _ = RefreshGeneratedPlaylistsAsync();
+        RefreshPlayHistoryLabels();
+    }
+
+    private void RefreshPlayHistoryLabels()
+    {
+        IsConfirmingHistoryClear = false;
+        OnPropertyChanged(nameof(HasPlayHistory));
+        OnPropertyChanged(nameof(PlayHistorySubtitle));
+    }
+
     partial void OnAutoplayRadioChanged(bool value)
     {
         _preferences.AutoplayRadio = value;
@@ -353,6 +399,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public async Task InitializeAsync()
     {
+        // Last session's feed is on screen immediately; the accounts are checked and refreshed behind it
+        if (HomeViewModel.ShowCached())
+        {
+            IsInitialCatalogReady = true;
+            InitialCatalogReady?.Invoke();
+        }
+
         try
         {
             await Task.WhenAll(
@@ -446,15 +499,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         await HomeViewModel.LoadAsync();
         await RefreshSidebarPlaylistsAsync();
         SyncAccountLabels();
+        _ = RefreshGeneratedPlaylistsAsync();
 
-        var seedTracks = HomeViewModel.QuickPicks.Select(t => t.Track).ToList();
-        if (seedTracks.Count == 0)
-            seedTracks = HomeViewModel.MostPlayed.Select(t => t.Track).ToList();
+        var seedTracks = HomeViewModel.SeedTracks.Take(2).ToList();
 
         // Keep startup cleanly idle (nothing playing), while silently pre-warming the top 2 tracks in local cache
         if (seedTracks.Count > 0)
-            _engine.PreloadTracks(seedTracks.Take(2));
+            _engine.PreloadTracks(seedTracks);
 
+        Aoidos.Core.Services.MemoryTrimmer.ScheduleTrim(1800);
+    }
+
+    private async Task RefreshGeneratedPlaylistsAsync()
+    {
+        if (!await _router.RefreshGeneratedPlaylistsAsync())
+            return;
+
+        HomeViewModel.ShowCached();
         Aoidos.Core.Services.MemoryTrimmer.ScheduleTrim(1800);
     }
 
@@ -490,6 +551,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ShowSpotifyConnectForm = false;
         IsEqualizerModalOpen = false;
         IsCreatePlaylistModalOpen = false;
+        RefreshPlayHistoryLabels();
         IsConnectModalOpen = true;
     }
 
@@ -520,7 +582,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public async Task OnPlaylistCreatedFromWindowAsync(Playlist created)
     {
         await RefreshSidebarPlaylistsAsync();
-        await HomeViewModel.LoadAsync();
+        HomeViewModel.ShowCached();
         await OpenPlaylistAsync(created);
     }
 
@@ -572,7 +634,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
 
             await RefreshSidebarPlaylistsAsync();
-            await HomeViewModel.LoadAsync();
+            HomeViewModel.ShowCached();
             IsCreatePlaylistModalOpen = false;
             await OpenPlaylistAsync(result.Playlist);
         }
@@ -661,6 +723,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            _router.ForgetHomeFeed("spotify");
             _router.SelectSource("unified");
             ConnectStatusMessage = $"Spotify conectado ({result.DisplayName}) · Hub Unificado ativo!";
             await ReloadAllCatalogAsync(autoStartQueue: false);
@@ -682,6 +745,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task DisconnectSpotifyAsync()
     {
         _router.Spotify.Disconnect();
+        _router.ForgetHomeFeed("spotify");
         await ReloadAllCatalogAsync(autoStartQueue: false);
         NavigateHome();
     }
@@ -760,6 +824,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            _router.ForgetHomeFeed("youtube-music");
             _router.SelectSource("youtube-music");
             ConnectStatusMessage = $"Conectado como {result.AccountName}!";
             await ReloadAllCatalogAsync(autoStartQueue: false);
@@ -802,6 +867,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
 
             CookieInput = string.Empty;
+            _router.ForgetHomeFeed("youtube-music");
             _router.SelectSource("youtube-music");
             await ReloadAllCatalogAsync(autoStartQueue: false);
             NavigateHome();
@@ -817,6 +883,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task DisconnectAccountAsync()
     {
         _router.YouTube.Disconnect();
+        _router.ForgetHomeFeed("youtube-music");
         CookieInput = string.Empty;
         await ReloadAllCatalogAsync(autoStartQueue: false);
         NavigateHome();
@@ -836,9 +903,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void NavigateTopPlayed()
     {
         NavigateTo(new NavEntry("TopPlayed", TopPlayedViewModel, null), pushHistory: true);
-        if (!_topPlayedLoaded)
+        if (!_topPlayedLoaded || _topPlayedVersion != _router.PlayHistory.Version)
         {
             _topPlayedLoaded = true;
+            _topPlayedVersion = _router.PlayHistory.Version;
             _ = TopPlayedViewModel.LoadAsync();
         }
     }
@@ -873,11 +941,63 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ApplyNavEntry(_forwardStack.Pop());
     }
 
-    private async Task OpenPlaylistAsync(Playlist playlist)
+    private Task OpenPlaylistAsync(Playlist playlist)
     {
-        var fresh = await _router.GetPlaylistByIdAsync(playlist.Id) ?? playlist;
-        PlaylistDetailViewModel.Load(fresh);
-        NavigateTo(new NavEntry("Playlist", PlaylistDetailViewModel, fresh.Id), pushHistory: true);
+        var isAlreadyOpen = _currentEntry.NavKey == "Playlist" && _currentEntry.PlaylistId == playlist.Id;
+        if (isAlreadyOpen)
+            return LoadPlaylistPageAsync(PlaylistDetailViewModel, _currentEntry);
+
+        NavigateTo(new NavEntry("Playlist", null, playlist), pushHistory: true);
+        return Task.CompletedTask;
+    }
+
+    private PlaylistDetailViewModel CreatePlaylistPage() =>
+        new(PlayTrackWithContextAsync, PlayPlaylistAsync, ToggleLikeAsync, GetPlaybackState,
+            _router.IsPlaylistSaved, ToggleSavedPlaylist);
+
+    private bool ToggleSavedPlaylist(Playlist playlist)
+    {
+        var isSaved = _router.ToggleSavedPlaylist(playlist);
+        _libraryLoaded = false; // the next visit to the library lists it
+        _ = RefreshSidebarPlaylistsAsync();
+        return isSaved;
+    }
+
+    /// <summary>Opens on the header right away. Each visit has its own page, so a slow answer never lands on another playlist.</summary>
+    private PlaylistDetailViewModel ShowPlaylistPage(NavEntry entry)
+    {
+        var page = CreatePlaylistPage();
+        page.Load(entry.Playlist!);
+        PlaylistDetailViewModel = page;
+
+        // Going back to a page that was already loaded needs no request, except for lists that change inside the app
+        var isLocalList = entry.PlaylistId!.StartsWith("aoidos:", StringComparison.OrdinalIgnoreCase);
+        if (!entry.IsLoaded || isLocalList)
+            _ = LoadPlaylistPageAsync(page, entry);
+
+        return page;
+    }
+
+    private async Task LoadPlaylistPageAsync(PlaylistDetailViewModel page, NavEntry entry)
+    {
+        page.IsLoading = page.Tracks.Count == 0;
+        try
+        {
+            if (await _router.GetPlaylistByIdAsync(entry.PlaylistId!) is { } fresh)
+            {
+                entry.Playlist = fresh;
+                entry.IsLoaded = true;
+                page.Load(fresh);
+            }
+        }
+        catch (Exception)
+        {
+            page.EmptyMessage = "Não foi possível carregar as faixas. Verifique sua conexão e abra a playlist de novo.";
+        }
+        finally
+        {
+            page.IsLoading = false;
+        }
     }
 
     private void NavigateTo(NavEntry next, bool pushHistory)
@@ -909,7 +1029,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var previousNav = _currentEntry.NavKey;
         _currentEntry = entry;
         ActiveNav = entry.NavKey;
-        CurrentViewModel = entry.ViewModel;
+        if (entry.NavKey == "Home")
+        {
+            HomeViewModel.ShowCached(); // picks up what was played meanwhile, without any request
+            _ = RefreshGeneratedPlaylistsAsync(); // the app can stay open for days
+        }
+
+        CurrentViewModel = entry.ViewModel ?? ShowPlaylistPage(entry);
         IsHomeActive = entry.NavKey == "Home";
         IsTopPlayedActive = entry.NavKey == "TopPlayed";
         IsLibraryActive = entry.NavKey == "Library";
@@ -927,16 +1053,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task RefreshSidebarPlaylistsAsync()
     {
         var playlists = await _router.GetUserPlaylistsAsync();
-        SidebarPlaylists.Clear();
-        foreach (var pl in playlists)
-        {
-            var vm = new PlaylistCardViewModel(pl, OpenPlaylistAsync, p => PlayPlaylistAsync(p, false))
-            {
-                IsSelected = _currentEntry.NavKey == "Playlist" && _currentEntry.PlaylistId == pl.Id
-            };
-            SidebarPlaylists.Add(vm);
-        }
+        SidebarPlaylists.SyncTo(playlists.Select(pl => FindSidebarCard(pl) ?? CreateSidebarCard(pl)).ToList());
     }
+
+    private PlaylistCardViewModel? FindSidebarCard(Playlist playlist) => SidebarPlaylists.FirstOrDefault(card =>
+        card.Id == playlist.Id &&
+        card.Title == playlist.Title &&
+        card.Subtitle == playlist.Subtitle &&
+        card.Playlist.TrackCount == playlist.TrackCount &&
+        card.ArtworkUrl == playlist.ArtworkUrl);
+
+    private PlaylistCardViewModel CreateSidebarCard(Playlist playlist) =>
+        new(playlist, OpenPlaylistAsync, p => PlayPlaylistAsync(p, false))
+        {
+            IsSelected = _currentEntry.NavKey == "Playlist" && _currentEntry.PlaylistId == playlist.Id
+        };
 
     private Task PlayTrackAsync(Track track, IReadOnlyList<Track>? context, bool startRadio) =>
         _queue.PlayTrackAsync(track, context, startRadio);
@@ -970,7 +1101,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task ToggleLikeAsync(Track track)
     {
-        var isNowLiked = await _router.ToggleLikeTrackAsync(track);
+        var isNowLiked = _router.ToggleLikeTrack(track);
         PlayerBar.SyncLikedState(track.Id, isNowLiked);
         HomeViewModel.SyncLikedState(track.Id, isNowLiked);
         TopPlayedViewModel.SyncLikedState(track.Id, isNowLiked);
@@ -1043,6 +1174,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         _engine.TrackChanged -= OnEngineTrackChanged;
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
+        _playHistoryRecorder.Dispose();
         PlayerBar.Dispose();
         LyricsPanel.Dispose();
         _discordRpc?.Dispose();
@@ -1052,5 +1184,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _router.Dispose();
     }
 
-    private sealed record NavEntry(string NavKey, ViewModelBase ViewModel, string? PlaylistId);
+    /// <summary>A page in the back/forward history. Playlists have no fixed view model: a page is built on each visit.</summary>
+    private sealed class NavEntry(string navKey, ViewModelBase? viewModel, Playlist? playlist)
+    {
+        public string NavKey { get; } = navKey;
+        public ViewModelBase? ViewModel { get; } = viewModel;
+        public Playlist? Playlist { get; set; } = playlist;
+        public string? PlaylistId { get; } = playlist?.Id;
+        public bool IsLoaded { get; set; }
+    }
 }

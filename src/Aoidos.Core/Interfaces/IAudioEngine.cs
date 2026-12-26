@@ -10,12 +10,14 @@ public interface IAudioEngine : IDisposable
     TimeSpan Duration { get; }
     double Volume { get; }
     bool IsMuted { get; }
+    PlaybackSource? Source { get; }
 
     event Action<Track?>? TrackChanged;
     event Action<bool>? PlaybackStateChanged;
     event Action<TimeSpan>? PositionChanged;
     event Action? TrackEnded;
     event Action<string?>? StatusChanged;
+    event Action<PlaybackSource?>? SourceChanged;
 
     Task LoadAsync(Track track, CancellationToken ct = default);
     Task LoadAndPlayAsync(Track track, CancellationToken ct = default);

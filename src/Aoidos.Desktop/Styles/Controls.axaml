@@ -33,8 +33,6 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
-        <BrushTransition Property="Foreground" Duration="0:0:0.15" Easing="CubicEaseOut" />
         <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
@@ -112,6 +110,118 @@
     <Setter Property="Foreground" Value="#F2CA9B" />
   </Style>
 
+  <!-- Hover and active colors are set on the ContentPresenter, so this is where they have to be animated -->
+  <Style Selector="Button.icon-btn /template/ ContentPresenter,
+                   Button.window-caption /template/ ContentPresenter,
+                   Button.nav-item /template/ ContentPresenter,
+                   Button.sidebar-playlist /template/ ContentPresenter,
+                   Button.text-link /template/ ContentPresenter,
+                   Button.gold-pill /template/ ContentPresenter,
+                   Button.ghost-pill /template/ ContentPresenter,
+                   Button.quick-pick-card /template/ ContentPresenter,
+                   Button.track-row /template/ ContentPresenter,
+                   Button.primary-play-fab /template/ ContentPresenter,
+                   Button.underline-tab /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.icon-btn PathIcon">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- Unavailable buttons fade back instead of turning into gray boxes -->
+  <Style Selector="Button.icon-btn:disabled /template/ ContentPresenter, Button.window-caption:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.icon-btn:disabled, Button.primary-play-fab:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <!-- Overlays: the backdrop fades and the card settles into place -->
+  <Style Selector="Grid.modal[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.18" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Grid.modal[IsVisible=True] > Border">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="TranslateTransform.Y" Value="12" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- Content that arrives after its page is already open -->
+  <Style Selector=":is(Control).fade-in[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- Placeholder rows while a playlist is being fetched. No endless pulse: a looping animation keeps closed pages in memory -->
+  <Style Selector="Border.skeleton">
+    <Setter Property="Background" Value="#10FFFFFF" />
+    <Setter Property="CornerRadius" Value="3" />
+  </Style>
+  <Style Selector="StackPanel.skeleton-list[IsVisible=True]">
+    <Style.Animations>
+      <Animation Delay="0:0:0.15" Duration="0:0:0.35" FillMode="Backward" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- Carousel arrows: only while the pointer is over the row and there is more to see that way -->
+  <Style Selector="Button.carousel-arrow">
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="Margin" Value="6,61,6,0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Background" Value="#E61B212A" />
+    <Setter Property="BorderBrush" Value="#26FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.carousel-arrow:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#FF2B323D" />
+    <Setter Property="Foreground" Value="{DynamicResource BrushAccent}" />
+  </Style>
+  <Style Selector="Panel.carousel:pointerover.can-go-left > Button.carousel-arrow.left, Panel.carousel:pointerover.can-go-right > Button.carousel-arrow.right">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="IsHitTestVisible" Value="True" />
+  </Style>
+
   <!-- Window Caption Buttons -->
   <Style Selector="Button.window-caption">
     <Setter Property="Width" Value="38" />
@@ -124,12 +234,6 @@
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut" />
-        <BrushTransition Property="Foreground" Duration="0:0:0.14" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.window-caption:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#14FFFFFF" />
@@ -152,12 +256,6 @@
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
-        <BrushTransition Property="Foreground" Duration="0:0:0.15" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.nav-item:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#0EFFFFFF" />
@@ -178,11 +276,6 @@
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="Padding" Value="6,0" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.sidebar-playlist:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#0EFFFFFF" />
@@ -221,11 +314,6 @@
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Foreground" Duration="0:0:0.15" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.text-link:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
@@ -247,7 +335,6 @@
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
         <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
@@ -273,11 +360,6 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.ghost-pill:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#20FFFFFF" />
@@ -293,11 +375,6 @@
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="Padding" Value="6,0,10,0" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.quick-pick-card:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#10FFFFFF" />
@@ -339,6 +416,9 @@
   <Style Selector="Button.playlist-card:pointerover Grid.cover-wrapper">
     <Setter Property="RenderTransform" Value="scale(1.02)" />
   </Style>
+  <Style Selector="Button.playlist-card:pressed Grid.cover-wrapper">
+    <Setter Property="RenderTransform" Value="scale(0.985)" />
+  </Style>
   <Style Selector="Button.playlist-card Border.play-fab">
     <Setter Property="Opacity" Value="0" />
     <Setter Property="RenderTransform" Value="translateY(6px)" />
@@ -354,7 +434,7 @@
     <Setter Property="RenderTransform" Value="translateY(0px)" />
   </Style>
 
-  <!-- Flat Track Row (crisp instant hover, zero per-row Transition allocation) -->
+  <!-- Flat Track Row (flat, soft hover) -->
   <Style Selector="Button.track-row">
     <Setter Property="Height" Value="50" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -410,7 +490,6 @@
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
         <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
@@ -440,7 +519,6 @@
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Foreground" Duration="0:0:0.15" Easing="CubicEaseOut" />
         <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
@@ -470,8 +548,10 @@
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Opacity" Value="0.78" />
     <Setter Property="Foreground" Value="{DynamicResource BrushLyricUpcoming}" />
-    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontSize" Value="15.5" />
     <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="RenderTransformOrigin" Value="0%,50%" />
     <Setter Property="Template">
       <ControlTemplate>
         <Border Background="{TemplateBinding Background}"
@@ -484,8 +564,9 @@
     </Setter>
     <Setter Property="Transitions">
       <Transitions>
-        <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="CubicEaseOut" />
-        <BrushTransition Property="Foreground" Duration="0:0:0.24" Easing="CubicEaseOut" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.30" Easing="CubicEaseOut" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.30" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.30" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
@@ -499,9 +580,20 @@
   </Style>
   <Style Selector="Button.lyric-line.active">
     <Setter Property="Opacity" Value="1.0" />
-    <Setter Property="FontSize" Value="16.5" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="RenderTransform" Value="scale(1.05)" />
     <Setter Property="Foreground" Value="{DynamicResource BrushLyricActive}" />
+  </Style>
+
+  <Style Selector="Button.lyric-line Border.lyric-mark">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.30" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.lyric-line.active Border.lyric-mark">
+    <Setter Property="Opacity" Value="1" />
   </Style>
 
   <!-- Always-Visible Seek & Volume Slider (crisp rail + active fill + visible thumb) -->

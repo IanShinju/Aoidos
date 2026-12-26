@@ -12,7 +12,8 @@ public sealed record PlaybackFallbackResult(
     string? LocalFilePath = null,
     string? ResolvedYouTubeVideoId = null,
     string? DirectStreamUrl = null,
-    string? SourceLabel = null);
+    string? SourceLabel = null,
+    string? VersionTitle = null);
 
 public sealed record PlaylistImportResult(bool Success, Playlist? Playlist, string? Message);
 
@@ -26,7 +27,19 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
     private readonly UserPreferences _prefs;
     private readonly LocalPreferencesStore _prefsStore;
     private readonly Dictionary<string, IYtMusicClient> _providers;
-    private readonly ConcurrentDictionary<string, string> _trackToYouTubeId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly YouTubeVersionStore _youTubeVersions = new();
+
+    private const string YouTubeId = "youtube-music";
+    private const string SpotifyId = "spotify";
+    private static readonly Task<IReadOnlyList<HomeSection>> EmptyHome = Task.FromResult<IReadOnlyList<HomeSection>>([]);
+    private static readonly Task<IReadOnlyList<Track>> NoTracks = Task.FromResult<IReadOnlyList<Track>>([]);
+    private readonly HomeFeedCacheStore _homeCache = new();
+    private readonly SemaphoreSlim _homeGate = new(1, 1);
+    private readonly object _homeLock = new();
+    private IReadOnlyList<HomeSection> _youTubeHome = [];
+    private IReadOnlyList<HomeSection> _youTubeExtraHome = [];
+    private IReadOnlyList<HomeSection> _spotifyHome = [];
+    private IReadOnlyList<HomeSection> _offlineHome = [];
 
     public MusicProviderRouter(UserPreferences prefs, LocalPreferencesStore prefsStore)
     {
@@ -39,6 +52,8 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         Audius = new AudiusMusicProvider();
         CustomPlaylists = new CustomPlaylistStore();
         LikedTracks = new LikedTracksStore();
+        PlayHistory = new PlayHistoryStore();
+        GeneratedPlaylists = new GeneratedPlaylistStore();
 
         _providers = new Dictionary<string, IYtMusicClient>(StringComparer.OrdinalIgnoreCase)
         {
@@ -62,6 +77,8 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
     public AudiusMusicProvider Audius { get; }
     public CustomPlaylistStore CustomPlaylists { get; }
     public LikedTracksStore LikedTracks { get; }
+    public PlayHistoryStore PlayHistory { get; }
+    public GeneratedPlaylistStore GeneratedPlaylists { get; }
 
     public string ActiveSourceId => "unified";
     public bool IsUnifiedMode => true;
@@ -141,16 +158,79 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         _prefsStore.Save(_prefs);
     }
 
-    public async Task<bool> ToggleLikeTrackAsync(Track track, CancellationToken ct = default)
+    /// <summary>Likes or unlikes at once; the service that owns the track is told in the background.</summary>
+    public bool ToggleLikeTrack(Track track)
     {
         var nowLiked = LikedTracks.Toggle(track);
-        try
-        {
-            await ToggleLikeAsync(track.Id, ct).ConfigureAwait(false);
-        }
-        catch { }
+        _ = TellServiceAsync();
         return nowLiked;
+
+        async Task TellServiceAsync()
+        {
+            try
+            {
+                await ToggleLikeAsync(track.Id).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Offline: the like is already saved in Aoidos
+            }
+        }
     }
+
+    private const string SavedIdPrefix = "custom:saved:";
+
+    /// <summary>Playlists made by Aoidos change every day or week, so the user can keep a copy.</summary>
+    public static bool CanSavePlaylist(Playlist playlist) =>
+        playlist.TrackCount > 0 &&
+        (playlist.Id.StartsWith(SavedIdPrefix, StringComparison.Ordinal) ||
+         (playlist.Id.StartsWith("aoidos:", StringComparison.Ordinal) && !playlist.IsLikedCollection));
+
+    public bool IsPlaylistSaved(Playlist playlist) => CustomPlaylists.GetById(SavedIdOf(playlist)) is not null;
+
+    /// <summary>Adds a copy to the user's playlists, or takes it out again. Returns whether it is saved now.</summary>
+    public bool ToggleSavedPlaylist(Playlist playlist)
+    {
+        if (IsPlaylistSaved(playlist))
+        {
+            CustomPlaylists.DeletePlaylist(SavedIdOf(playlist));
+            return false;
+        }
+
+        var isCopy = playlist.Id.StartsWith(SavedIdPrefix, StringComparison.Ordinal);
+        CustomPlaylists.SavePlaylist(isCopy ? playlist : new Playlist
+        {
+            Id = SavedIdOf(playlist),
+            Title = $"{playlist.Title} · {DayOf(playlist):dd/MM}",
+            Subtitle = $"Aoidos · {playlist.TrackCount} faixas",
+            Description = playlist.Subtitle,
+            Category = "Salva por você",
+            SourceId = "aoidos",
+            Tracks = playlist.Tracks,
+            AccentHex = playlist.AccentHex,
+            CoverStartHex = playlist.CoverStartHex,
+            CoverEndHex = playlist.CoverEndHex,
+            Monogram = playlist.Monogram,
+            ArtworkUrl = playlist.ArtworkUrl
+        });
+        return true;
+    }
+
+    private string SavedIdOf(Playlist playlist)
+    {
+        if (playlist.Id.StartsWith(SavedIdPrefix, StringComparison.Ordinal))
+            return playlist.Id;
+
+        // Generated playlists carry their date in the id; the ones from the local history are always today's
+        var hasDate = TryReadDate(playlist.Id, out _);
+        return SavedIdPrefix + playlist.Id + (hasDate ? string.Empty : $":{DateTime.Now:yyyyMMdd}");
+    }
+
+    private static DateOnly DayOf(Playlist playlist) =>
+        TryReadDate(playlist.Id, out var day) ? day : DateOnly.FromDateTime(DateTime.Now);
+
+    private static bool TryReadDate(string id, out DateOnly day) =>
+        DateOnly.TryParseExact(id[(id.LastIndexOf(':') + 1)..], "yyyyMMdd", out day);
 
     /// <summary>
     /// Creates a new custom playlist (with optional cover photo and selected tracks)
@@ -275,24 +355,9 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         // 2) YouTube Music InnerTube search match (when not skipped & not already a raw YouTube videoId)
         if (!skipYouTube)
         {
-            if (_trackToYouTubeId.TryGetValue(track.Id, out var cachedVid))
-                return new PlaybackFallbackResult(ResolvedYouTubeVideoId: cachedVid, SourceLabel: "YT Music");
-
-            if (YouTube.IsConnected)
-            {
-                try
-                {
-                    var query = $"{track.Title} {track.Artist}".Trim();
-                    var search = await YouTube.SearchAsync(query, ct).ConfigureAwait(false);
-                    var best = PickBestTrackMatch(track, search.Tracks);
-                    if (best is not null && !string.IsNullOrWhiteSpace(best.Id))
-                    {
-                        _trackToYouTubeId[track.Id] = best.Id;
-                        return new PlaybackFallbackResult(ResolvedYouTubeVideoId: best.Id, SourceLabel: "YT Music");
-                    }
-                }
-                catch { }
-            }
+            var version = await FindOnYouTubeAsync(track, ct).ConfigureAwait(false);
+            if (version is not null)
+                return new PlaybackFallbackResult(ResolvedYouTubeVideoId: version.VideoId, SourceLabel: "YT Music", VersionTitle: Describe(version.Title, version.Artist));
         }
 
         // 3) Free/Open Audius fallback (zero login, always available if YouTube fails/blocks)
@@ -300,10 +365,11 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         {
             var query = $"{track.Title} {track.Artist}".Trim();
             var audiusResult = await Audius.SearchAsync(query, ct).ConfigureAwait(false);
-            var bestAudius = PickBestTrackMatch(track, audiusResult.Tracks);
+            // Audius is mostly independent uploads and remixes, so only a sure match will do
+            var bestAudius = TrackMatcher.FindBest(track, audiusResult.Tracks, TrackMatcher.Certain);
             if (bestAudius is not null && !string.IsNullOrWhiteSpace(bestAudius.DirectStreamUrl))
             {
-                return new PlaybackFallbackResult(DirectStreamUrl: bestAudius.DirectStreamUrl, SourceLabel: "Audius · Fallback");
+                return new PlaybackFallbackResult(DirectStreamUrl: bestAudius.DirectStreamUrl, SourceLabel: "Audius · Fallback", VersionTitle: Describe(bestAudius.Title, bestAudius.Artist));
             }
         }
         catch { }
@@ -311,82 +377,318 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         return new PlaybackFallbackResult();
     }
 
+    /// <summary>
+    /// The original recording on YouTube Music, or null when it is not there. Playing nothing beats playing
+    /// a remix or a slowed-down upload in its place.
+    /// </summary>
+    private async Task<YouTubeVersionStore.Version?> FindOnYouTubeAsync(Track track, CancellationToken ct)
+    {
+        if (_youTubeVersions.Find(track.Id) is { } known)
+            return known;
+
+        var firstArtist = track.Artist.Split([',', '&', '•'], StringSplitOptions.TrimEntries)[0];
+        var searches = new Func<Task<IReadOnlyList<Track>>>[]
+        {
+            () => YouTube.SearchSongsAsync($"{firstArtist} {track.Title}", ct),
+            () => YouTube.SearchSongsAsync($"{track.Title} {track.Artist} {track.Album}", ct),
+            // Signed out, this one would search the built-in demo catalog
+            async () => YouTube.IsConnected
+                ? (await YouTube.SearchAsync($"{firstArtist} {track.Title}", ct).ConfigureAwait(false)).Tracks
+                : []
+        };
+
+        var results = new List<Track>();
+        foreach (var search in searches)
+        {
+            try
+            {
+                results.AddRange(await search().ConfigureAwait(false));
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { }
+
+            if (TrackMatcher.FindBest(track, results, TrackMatcher.Certain) is not null)
+                break;
+        }
+
+        var best = TrackMatcher.FindBest(track, results);
+        return best is null ? null : _youTubeVersions.Save(track.Id, best);
+    }
+
+    private static string Describe(string title, string artist) => $"{title} — {artist}";
+
+    /// <summary>Suggestions leave out sped-up and slowed-down versions, unless that is what the user is listening to.</summary>
+    private static IReadOnlyList<Track> WithoutAltered(Track seed, IReadOnlyList<Track> suggestions) =>
+        TrackMatcher.IsAltered(seed) ? suggestions : suggestions.Where(t => !TrackMatcher.IsAltered(t)).ToList();
+
     private IYtMusicClient ActiveSingle => _providers.TryGetValue(_prefs.ActiveSourceId, out var p) ? p : YouTube;
+
+    /// <summary>
+    /// YouTube falls back to a built-in demo catalog when signed out. That demo is only meant for a first look:
+    /// once Spotify or a local folder is in use, it must not be mixed with the user's real music.
+    /// </summary>
+    private bool UseYouTube => YouTube.IsConnected || (!Spotify.IsConnected && _prefs.LocalMusicFolders.Count == 0);
+
+    public bool HasMoreHomeSections => YouTube.HasMoreHomeSections;
+
+    /// <summary>Home feed from memory or disk, without any network request. Empty on the very first run.</summary>
+    public IReadOnlyList<HomeSection> GetCachedHomeFeed()
+    {
+        lock (_homeLock)
+        {
+            if (YouTube.IsConnected && _youTubeHome.Count == 0)
+                _youTubeHome = _homeCache.Load(YouTubeId);
+            if (Spotify.IsConnected && _spotifyHome.Count == 0)
+                _spotifyHome = _homeCache.Load(SpotifyId);
+
+            return ComposeHomeFeedLocked();
+        }
+    }
+
+    /// <summary>Drops a service's saved feed. Call it when an account is connected or disconnected.</summary>
+    public void ForgetHomeFeed(string sourceId)
+    {
+        _homeCache.Clear(sourceId);
+        GeneratedPlaylists.Clear();
+        lock (_homeLock)
+        {
+            if (sourceId == SpotifyId)
+            {
+                _spotifyHome = [];
+                return;
+            }
+
+            _youTubeHome = [];
+            _youTubeExtraHome = [];
+        }
+    }
 
     public async Task<IReadOnlyList<HomeSection>> GetHomeFeedAsync(string? moodFilter = null, CancellationToken ct = default)
     {
         if (!IsUnifiedMode)
             return await ActiveSingle.GetHomeFeedAsync(moodFilter, ct).ConfigureAwait(false);
 
-        var ytTask = YouTube.GetHomeFeedAsync(moodFilter, ct);
-        var spTask = Spotify.IsConnected
-            ? Spotify.GetHomeFeedAsync(moodFilter, ct)
-            : Task.FromResult<IReadOnlyList<HomeSection>>(Array.Empty<HomeSection>());
+        await _homeGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var ytTask = YouTube.IsConnected ? TryFetchHomeAsync(YouTube, moodFilter, ct) : EmptyHome;
+            var spTask = Spotify.IsConnected ? TryFetchHomeAsync(Spotify, moodFilter, ct) : EmptyHome;
+            var offlineTask = YouTube.IsConnected || Spotify.IsConnected
+                ? EmptyHome
+                : TryFetchHomeAsync(UseYouTube ? YouTube : Local, moodFilter, ct);
+            await Task.WhenAll(ytTask, spTask, offlineTask).ConfigureAwait(false);
 
-        await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
+            lock (_homeLock)
+            {
+                // A failed request keeps the previous feed on screen instead of blanking that service
+                if (HasRecommendations(ytTask.Result))
+                {
+                    _youTubeHome = ytTask.Result;
+                    _youTubeExtraHome = [];
+                    _homeCache.Save(YouTubeId, _youTubeHome);
+                }
 
-        var ytSections = ytTask.Result;
-        var spSections = spTask.Result;
+                if (HasRecommendations(spTask.Result))
+                {
+                    _spotifyHome = spTask.Result;
+                    _homeCache.Save(SpotifyId, _spotifyHome);
+                }
 
-        var ytQuick = ytSections.FirstOrDefault(s => s.Layout == HomeSectionLayout.QuickPicksGrid)?.Tracks ?? Array.Empty<Track>();
-        var spQuick = spSections.FirstOrDefault(s => s.Layout == HomeSectionLayout.QuickPicksGrid)?.Tracks ?? Array.Empty<Track>();
-        var mergedQuick = InterleaveDeduplicated(spQuick, ytQuick, 8);
+                _offlineHome = offlineTask.Result;
+            }
 
-        var ytPlaylists = ytSections.FirstOrDefault(s => s.Layout == HomeSectionLayout.PlaylistCarousel)?.Playlists ?? Array.Empty<Playlist>();
-        var spPlaylists = spSections.FirstOrDefault(s => s.Layout == HomeSectionLayout.PlaylistCarousel)?.Playlists ?? Array.Empty<Playlist>();
-        var customPls = CustomPlaylists.LoadAll();
-        var mergedPlaylists = InterleavePlaylists(customPls, spPlaylists, ytPlaylists, 12);
+            return GetCachedHomeFeed();
+        }
+        finally
+        {
+            _homeGate.Release();
+        }
+    }
 
-        var ytTop = ytSections.FirstOrDefault(s => s.Layout == HomeSectionLayout.RankedTrackList)?.Tracks ?? Array.Empty<Track>();
-        var spTop = spSections.FirstOrDefault(s => s.Layout == HomeSectionLayout.RankedTrackList)?.Tracks ?? Array.Empty<Track>();
-        var mergedTop = InterleaveDeduplicated(spTop, ytTop, 8);
+    /// <summary>Loads one more page of YouTube Music sections and returns the whole feed with them at the end.</summary>
+    public async Task<IReadOnlyList<HomeSection>> GetMoreHomeSectionsAsync(CancellationToken ct = default)
+    {
+        await _homeGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var more = await YouTube.GetMoreHomeSectionsAsync(ct).ConfigureAwait(false);
+            lock (_homeLock)
+                _youTubeExtraHome = [.. _youTubeExtraHome, .. more];
 
-        var ytMixes = ytSections.FirstOrDefault(s => s.Layout == HomeSectionLayout.PersonalMixes)?.Playlists ?? Array.Empty<Playlist>();
+            return GetCachedHomeFeed();
+        }
+        finally
+        {
+            _homeGate.Release();
+        }
+    }
 
-        var quickSubtitle = Spotify.IsConnected && YouTube.IsConnected
-            ? "Mistura do seu Spotify e YouTube Music"
-            : (Spotify.IsConnected ? "Direto do seu Spotify" : "Direto do seu feed do YouTube Music");
+    private static async Task<IReadOnlyList<HomeSection>> TryFetchHomeAsync(IYtMusicClient client, string? moodFilter, CancellationToken ct)
+    {
+        try
+        {
+            return await client.GetHomeFeedAsync(moodFilter, ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
 
-        var topSubtitle = Spotify.IsConnected && YouTube.IsConnected
-            ? "Seu ranking combinado do Spotify e YouTube Music"
-            : "As faixas que mais tocaram na sua conta";
+    private static bool HasRecommendations(IReadOnlyList<HomeSection> sections) =>
+        sections.Any(s => s.Layout != HomeSectionLayout.RankedTrackList && s.HasContent);
 
-        return
-        [
-            new HomeSection
+    private IReadOnlyList<HomeSection> ComposeHomeFeedLocked()
+    {
+        var customSection = new HomeSection
+        {
+            Id = "hub-custom",
+            Title = "Suas playlists do Aoidos",
+            Subtitle = "Criadas ou importadas por você",
+            Layout = HomeSectionLayout.PlaylistCarousel,
+            Playlists = CustomPlaylists.LoadAll()
+        };
+
+        var personalSection = new HomeSection
+        {
+            Id = "hub-personal",
+            Title = "Do seu jeito",
+            Subtitle = "Montadas neste PC com o que você ouve",
+            Layout = HomeSectionLayout.PlaylistCarousel,
+            Playlists = BuildPersonalPlaylists()
+        };
+
+        if (!YouTube.IsConnected && !Spotify.IsConnected)
+        {
+            var offline = _offlineHome.Where(s => s.HasContent).ToList();
+            if (customSection.HasContent)
+                offline.Insert(Math.Min(1, offline.Count), customSection);
+            if (personalSection.HasContent)
+                offline.Insert(Math.Min(1, offline.Count), personalSection);
+            return offline;
+        }
+
+        var yt = YouTube.IsConnected ? _youTubeHome : [];
+        var sp = Spotify.IsConnected ? _spotifyHome : [];
+        if (yt.Count == 0 && sp.Count == 0)
+            return [];
+
+        var bothConnected = yt.Count > 0 && sp.Count > 0;
+        var feed = new List<HomeSection>();
+
+        var quick = InterleaveDeduplicated(
+            TracksOf(yt, HomeSectionLayout.QuickPicksGrid),
+            TracksOf(sp, HomeSectionLayout.QuickPicksGrid),
+            12);
+        if (quick.Count > 0)
+        {
+            feed.Add(new HomeSection
             {
                 Id = "hub-quick-picks",
                 Title = "Ouvir novamente",
-                Subtitle = quickSubtitle,
+                Subtitle = bothConnected
+                    ? "Mistura do seu Spotify e YouTube Music"
+                    : (sp.Count > 0 ? "Direto do seu Spotify" : "Direto do seu feed do YouTube Music"),
                 Layout = HomeSectionLayout.QuickPicksGrid,
-                Tracks = mergedQuick
-            },
-            new HomeSection
-            {
-                Id = "hub-playlists",
-                Title = "Playlists para você",
-                Subtitle = "Suas playlists e recomendações num único lugar",
-                Layout = HomeSectionLayout.PlaylistCarousel,
-                Playlists = mergedPlaylists
-            },
-            new HomeSection
+                Tracks = ApplyLikedState(quick)
+            });
+        }
+
+        if (personalSection.HasContent)
+            feed.Add(personalSection);
+        if (customSection.HasContent)
+            feed.Add(customSection);
+
+        // Alternate the two services so neither one takes over the top of the page
+        var ytRows = yt.Where(s => s.Layout == HomeSectionLayout.PlaylistCarousel).ToList();
+        var spRows = sp.Where(s => s.Layout == HomeSectionLayout.PlaylistCarousel).ToList();
+        for (int i = 0; i < Math.Max(ytRows.Count, spRows.Count); i++)
+        {
+            if (i < spRows.Count) feed.Add(spRows[i]);
+            if (i < ytRows.Count) feed.Add(ytRows[i]);
+        }
+
+        var played = PlayHistory.MostPlayed(8, MinPlaysToRank);
+        var top = MergeTrackLists(played, InterleaveDeduplicated(
+            TracksOf(sp, HomeSectionLayout.RankedTrackList),
+            TracksOf(yt, HomeSectionLayout.RankedTrackList),
+            16)).Take(8).ToList();
+        if (top.Count > 0)
+        {
+            feed.Insert(Math.Min(4, feed.Count), new HomeSection
             {
                 Id = "hub-most-played",
                 Title = "Mais ouvidas",
-                Subtitle = topSubtitle,
+                Subtitle = played.Count == top.Count
+                    ? "O que você mais tocou no Aoidos"
+                    : played.Count > 0
+                        ? "O que você mais tocou no Aoidos, completado com destaques das suas contas"
+                        : bothConnected
+                            ? "Destaques do seu Spotify e YouTube Music"
+                            : "Destaques da sua conta",
                 Layout = HomeSectionLayout.RankedTrackList,
-                Tracks = mergedTop
-            },
-            new HomeSection
-            {
-                Id = "hub-mixes",
-                Title = "Mixes para você",
-                Subtitle = "Combinações contínuas geradas pelo YouTube Music",
-                Layout = HomeSectionLayout.PersonalMixes,
-                Playlists = ytMixes.Take(8).ToList()
-            }
-        ];
+                Tracks = ApplyLikedState(top)
+            });
+        }
+
+        // Extra pages always go last, so nothing moves above what the user is looking at
+        if (YouTube.IsConnected)
+            feed.AddRange(_youTubeExtraHome);
+
+        return feed;
     }
+
+    // A song heard only once is not a favorite yet
+    private const int MinPlaysToRank = 2;
+    private const int MinPersonalTracks = 6;
+    private const int MaxPersonalTracks = 40;
+    private const string MomentIdPrefix = "aoidos:moment:";
+    private const string ForgottenId = "aoidos:forgotten";
+
+    /// <summary>
+    /// Today's generated playlists, then the ones made from the local history. None of this makes a request,
+    /// and the local ones only show up once there is enough to fill them.
+    /// </summary>
+    private List<Playlist> BuildPersonalPlaylists()
+    {
+        // Without YouTube Music they would never be renewed
+        var generated = YouTube.IsConnected ? GeneratedPlaylists.Current.All() : [];
+        var momentId = MomentIdPrefix + PlayHistory.CurrentPeriod.ToString().ToLowerInvariant();
+        var local = new[] { BuildPersonalPlaylist(momentId), BuildPersonalPlaylist(ForgottenId) }
+            .Where(p => p.TrackCount >= MinPersonalTracks);
+        return generated.Concat(local).ToList();
+    }
+
+    private Playlist BuildPersonalPlaylist(string id)
+    {
+        var (title, subtitle, monogram, tracks) = id == ForgottenId
+            ? ("Voltar a ouvir", "Favoritas que você não toca há um tempo", "VO",
+                PlayHistory.Forgotten(LikedTracks.LoadLikedTracks(), MaxPersonalTracks))
+            : id[MomentIdPrefix.Length..] switch
+            {
+                "morning" => ("Sua manhã", "O que você costuma ouvir de manhã", "SM", PlayHistory.ForPeriod(DayPeriod.Morning, MaxPersonalTracks)),
+                "afternoon" => ("Sua tarde", "O que você costuma ouvir à tarde", "ST", PlayHistory.ForPeriod(DayPeriod.Afternoon, MaxPersonalTracks)),
+                _ => ("Sua noite", "O que você costuma ouvir à noite", "SN", PlayHistory.ForPeriod(DayPeriod.Night, MaxPersonalTracks))
+            };
+
+        return new Playlist
+        {
+            Id = id,
+            Title = title,
+            Subtitle = subtitle,
+            Description = $"{subtitle}. Montada neste PC com o seu histórico.",
+            Category = "Aoidos",
+            SourceId = "aoidos",
+            Tracks = ApplyLikedState(tracks),
+            AccentHex = "#D4A574",
+            CoverStartHex = "#1B212A",
+            CoverEndHex = "#0E1115",
+            Monogram = monogram,
+            ArtworkUrl = tracks.FirstOrDefault(t => !string.IsNullOrEmpty(t.ArtworkUrl))?.ArtworkUrl
+        };
+    }
+
+    private static IReadOnlyList<Track> TracksOf(IReadOnlyList<HomeSection> sections, HomeSectionLayout layout) =>
+        sections.FirstOrDefault(s => s.Layout == layout)?.Tracks ?? [];
 
     public async Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default)
     {
@@ -407,7 +709,9 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
             return ApplySavedPlaylistOrder(merged);
         }
 
-        var ytTask = YouTube.GetUserPlaylistsAsync(ct);
+        var ytTask = UseYouTube
+            ? YouTube.GetUserPlaylistsAsync(ct)
+            : Task.FromResult<IReadOnlyList<Playlist>>(Array.Empty<Playlist>());
         var spTask = Spotify.IsConnected
             ? Spotify.GetUserPlaylistsAsync(ct)
             : Task.FromResult<IReadOnlyList<Playlist>>(Array.Empty<Playlist>());
@@ -460,6 +764,17 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
             };
         }
 
+        if (playlistId == ForgottenId || playlistId.StartsWith(MomentIdPrefix, StringComparison.Ordinal))
+            return BuildPersonalPlaylist(playlistId);
+
+        if (playlistId.StartsWith("aoidos:", StringComparison.Ordinal))
+        {
+            var generated = GeneratedPlaylists.Current.All().FirstOrDefault(p => p.Id == playlistId);
+            if (generated is not null)
+                ApplyLikedState(generated.Tracks);
+            return generated;
+        }
+
         if (playlistId.Equals("VLLM", StringComparison.OrdinalIgnoreCase) ||
             playlistId.Equals("LM", StringComparison.OrdinalIgnoreCase))
         {
@@ -501,13 +816,14 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (!IsUnifiedMode)
             return ApplyLikedState(await ActiveSingle.GetMostPlayedAsync(ct).ConfigureAwait(false));
 
-        var ytTask = YouTube.GetMostPlayedAsync(ct);
+        var ytTask = UseYouTube ? YouTube.GetMostPlayedAsync(ct) : NoTracks;
         var spTask = Spotify.IsConnected
             ? Spotify.GetMostPlayedAsync(ct)
             : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
 
         await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
-        return ApplyLikedState(InterleaveDeduplicated(spTask.Result, ytTask.Result, 40));
+        var highlights = InterleaveDeduplicated(spTask.Result, ytTask.Result, 40);
+        return ApplyLikedState(MergeTrackLists(PlayHistory.MostPlayed(40, MinPlaysToRank), highlights).Take(40).ToList());
     }
 
     public async Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default)
@@ -521,7 +837,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         }
         else
         {
-            var ytTask = YouTube.GetLikedTracksAsync(ct);
+            var ytTask = UseYouTube ? YouTube.GetLikedTracksAsync(ct) : NoTracks;
             var spTask = Spotify.IsConnected
                 ? Spotify.GetLikedTracksAsync(ct)
                 : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
@@ -633,13 +949,14 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (!IsUnifiedMode)
             return await ActiveSingle.GetHistoryTracksAsync(ct).ConfigureAwait(false);
 
-        var ytTask = YouTube.GetHistoryTracksAsync(ct);
+        var ytTask = UseYouTube ? YouTube.GetHistoryTracksAsync(ct) : NoTracks;
         var spTask = Spotify.IsConnected
             ? Spotify.GetHistoryTracksAsync(ct)
             : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
 
         await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
-        return InterleaveDeduplicated(spTask.Result, ytTask.Result, 60);
+        var fromServices = InterleaveDeduplicated(spTask.Result, ytTask.Result, 60);
+        return ApplyLikedState(MergeTrackLists(PlayHistory.Recent(60), fromServices));
     }
 
     public async Task<SearchResult> SearchAsync(string query, CancellationToken ct = default)
@@ -647,7 +964,9 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (!IsUnifiedMode)
             return await ActiveSingle.SearchAsync(query, ct).ConfigureAwait(false);
 
-        var ytTask = YouTube.SearchAsync(query, ct);
+        var ytTask = UseYouTube
+            ? YouTube.SearchAsync(query, ct)
+            : Task.FromResult(new SearchResult(query, null, Array.Empty<Track>(), Array.Empty<Playlist>()));
         var spTask = Spotify.IsConnected
             ? Spotify.SearchAsync(query, ct)
             : Task.FromResult(new SearchResult(query, null, Array.Empty<Track>(), Array.Empty<Playlist>()));
@@ -664,35 +983,90 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (!IsUnifiedMode && ActiveSourceId is "local" or "audius")
             return await ActiveSingle.GetUpNextRadioAsync(seedTrack, ct).ConfigureAwait(false);
 
-        // If the seed track came from Spotify or custom import, resolve its YouTube counterpart to seed endless Radio!
-        Track effectiveSeed = seedTrack;
-        if (seedTrack.SourceId != "youtube-music" || seedTrack.Id.StartsWith("sp:", StringComparison.OrdinalIgnoreCase))
-        {
-            var resolved = await ResolvePlaybackFallbackAsync(seedTrack, skipYouTube: false, ct).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(resolved.ResolvedYouTubeVideoId))
-            {
-                effectiveSeed = new Track
-                {
-                    Id = resolved.ResolvedYouTubeVideoId,
-                    Title = seedTrack.Title,
-                    Artist = seedTrack.Artist,
-                    Album = seedTrack.Album,
-                    Duration = seedTrack.Duration,
-                    MoodTag = seedTrack.MoodTag,
-                    SourceId = "youtube-music",
-                    AccentHex = seedTrack.AccentHex,
-                    CoverStartHex = seedTrack.CoverStartHex,
-                    CoverEndHex = seedTrack.CoverEndHex,
-                    Monogram = seedTrack.Monogram
-                };
-            }
-        }
+        var effectiveSeed = await FindYouTubeVersionAsync(seedTrack, ct).ConfigureAwait(false) ?? seedTrack;
 
-        var ytRadio = await YouTube.GetUpNextRadioAsync(effectiveSeed, ct).ConfigureAwait(false);
-        if (ytRadio.Count > 0)
-            return ytRadio;
+        var ytRadio = UseYouTube
+            ? await YouTube.GetUpNextRadioAsync(effectiveSeed, ct).ConfigureAwait(false)
+            : [];
+
+        // Without a radio, Audius would only offer random songs, so it is left for when there is no YouTube account
+        if (ytRadio.Count > 0 || YouTube.IsConnected)
+            return WithoutAltered(seedTrack, ytRadio);
 
         return await Audius.GetUpNextRadioAsync(seedTrack, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>YouTube Music radios need one of its own songs as the seed, so tracks from other sources are looked up there first.</summary>
+    private async Task<Track?> FindYouTubeVersionAsync(Track track, CancellationToken ct)
+    {
+        if (track.SourceId == YouTubeId && !track.Id.StartsWith("sp:", StringComparison.OrdinalIgnoreCase))
+            return track;
+
+        var resolved = await ResolvePlaybackFallbackAsync(track, skipYouTube: false, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(resolved.ResolvedYouTubeVideoId))
+            return null;
+
+        return new Track
+        {
+            Id = resolved.ResolvedYouTubeVideoId,
+            Title = track.Title,
+            Artist = track.Artist,
+            Album = track.Album,
+            Duration = track.Duration,
+            MoodTag = track.MoodTag,
+            SourceId = YouTubeId,
+            AccentHex = track.AccentHex,
+            CoverStartHex = track.CoverStartHex,
+            CoverEndHex = track.CoverEndHex,
+            Monogram = track.Monogram
+        };
+    }
+
+    /// <summary>
+    /// Makes today's mixes and this week's discoveries if they are not ready yet. Returns whether Home has something new to show.
+    /// Needs YouTube Music, whose radios supply the new songs.
+    /// </summary>
+    public async Task<bool> RefreshGeneratedPlaylistsAsync(CancellationToken ct = default)
+    {
+        if (!YouTube.IsConnected)
+            return false;
+
+        try
+        {
+            return await GeneratedPlaylists.RefreshAsync(GetKnownMusicAsync, GetRadioForAsync, ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Offline: yesterday's playlists stay and the next visit to Home tries again
+            return false;
+        }
+    }
+
+    private async Task<KnownMusic> GetKnownMusicAsync(CancellationToken ct)
+    {
+        var ytLiked = YouTube.GetLikedTracksAsync(ct);
+        var ytHistory = YouTube.GetHistoryTracksAsync(ct);
+        var spLiked = Spotify.IsConnected ? Spotify.GetLikedTracksAsync(ct) : NoTracks;
+        var spHistory = Spotify.IsConnected ? Spotify.GetHistoryTracksAsync(ct) : NoTracks;
+        await Task.WhenAll(ytLiked, ytHistory, spLiked, spHistory).ConfigureAwait(false);
+
+        var serviceHistory = InterleaveDeduplicated(ytHistory.Result, spHistory.Result, int.MaxValue);
+        var liked = LikedTracks.LoadLikedTracks()
+            .Concat(ytLiked.Result)
+            .Concat(spLiked.Result)
+            .Where(t => !LikedTracks.IsExplicitlyUnliked(t.Id));
+
+        return new KnownMusic(
+            Recent: MergeTrackLists(PlayHistory.Recent(int.MaxValue), serviceHistory),
+            MostPlayed: PlayHistory.MostPlayed(int.MaxValue),
+            Liked: liked.ToList());
+    }
+
+    private async Task<IReadOnlyList<Track>> GetRadioForAsync(Track seed, CancellationToken ct)
+    {
+        const int wholeRadio = 50;
+        var ytSeed = await FindYouTubeVersionAsync(seed, ct).ConfigureAwait(false);
+        return ytSeed is null ? [] : WithoutAltered(seed, await YouTube.GetRadioAsync(ytSeed, wholeRadio, ct).ConfigureAwait(false));
     }
 
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default) =>
@@ -754,57 +1128,13 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         return result;
     }
 
-    private static Track? PickBestTrackMatch(Track target, IReadOnlyList<Track> candidates)
-    {
-        if (candidates.Count == 0)
-            return null;
-
-        var targetTitle = CleanForMatch(target.Title);
-        var targetArtist = CleanForMatch(target.Artist.Split([',', '&', '•'], StringSplitOptions.TrimEntries)[0]);
-
-        Track? best = null;
-        int bestScore = int.MinValue;
-
-        foreach (var c in candidates.Take(8))
-        {
-            var cTitle = CleanForMatch(c.Title);
-            var cArtist = CleanForMatch(c.Artist);
-            int score = 0;
-
-            if (cTitle.Equals(targetTitle, StringComparison.OrdinalIgnoreCase)) score += 60;
-            else if (cTitle.Contains(targetTitle, StringComparison.OrdinalIgnoreCase) || targetTitle.Contains(cTitle, StringComparison.OrdinalIgnoreCase)) score += 35;
-
-            if (!string.IsNullOrEmpty(targetArtist) &&
-                (cArtist.Contains(targetArtist, StringComparison.OrdinalIgnoreCase) || targetArtist.Contains(cArtist, StringComparison.OrdinalIgnoreCase)))
-            {
-                score += 40;
-            }
-
-            if (target.Duration > TimeSpan.Zero && c.Duration > TimeSpan.Zero)
-            {
-                var diffSec = Math.Abs((c.Duration - target.Duration).TotalSeconds);
-                if (diffSec <= 6) score += 20;
-                else if (diffSec <= 20) score += 8;
-                else if (diffSec > 60) score -= 20;
-            }
-
-            if (score > bestScore)
-            {
-                bestScore = score;
-                best = c;
-            }
-        }
-
-        return bestScore >= 25 ? best : candidates[0];
-    }
-
-    private static string BuildTrackDedupeKey(Track t)
+    internal static string BuildTrackDedupeKey(Track t)
     {
         var primaryArtist = t.Artist.Split([',', '&', '•'], StringSplitOptions.TrimEntries)[0];
         return $"{CleanForMatch(t.Title)}|{CleanForMatch(primaryArtist)}";
     }
 
-    private static string CleanForMatch(string text) =>
+    internal static string CleanForMatch(string text) =>
         NoiseSuffixRegex().Replace(text, string.Empty).Trim().ToLowerInvariant();
 
     private static string? ExtractYouTubePlaylistId(string url)
@@ -832,5 +1162,6 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         YouTube.Dispose();
         Spotify.Dispose();
         Audius.Dispose();
+        _homeGate.Dispose();
     }
 }

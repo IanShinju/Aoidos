@@ -17,7 +17,6 @@ public sealed partial class LibraryViewModel : ViewModelBase
 
     private bool _playlistsLoaded;
     private bool _likedLoaded;
-    private bool _historyLoaded;
 
     public LibraryViewModel(
         IYtMusicClient client,
@@ -74,15 +73,13 @@ public sealed partial class LibraryViewModel : ViewModelBase
         IsPlaylistsTab = false;
         IsLikedTab = false;
         IsHistoryTab = true;
-        if (!_historyLoaded)
-            _ = LoadHistoryTabAsync();
+        _ = LoadHistoryTabAsync();
     }
 
     public void ResetCache()
     {
         _playlistsLoaded = false;
         _likedLoaded = false;
-        _historyLoaded = false;
         Playlists.Clear();
         LikedTracks.Clear();
         HistoryTracks.Clear();
@@ -121,7 +118,6 @@ public sealed partial class LibraryViewModel : ViewModelBase
 
     private async Task LoadHistoryTabAsync()
     {
-        _historyLoaded = true;
         var history = await _client.GetHistoryTracksAsync();
         var (currentId, isPlaying) = _getPlaybackState();
 

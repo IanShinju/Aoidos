@@ -74,6 +74,27 @@
                      FontSize="12"
                      Foreground="{DynamicResource BrushTextMuted}"
                      TextTrimming="CharacterEllipsis" />
+
+          <!-- Where the sound comes from. The row keeps its height while a song loads, so the title does not jump -->
+          <Panel Height="14" IsVisible="{Binding HasTrack}">
+            <Grid ColumnDefinitions="Auto,*"
+                  HorizontalAlignment="Left"
+                  Background="Transparent"
+                  IsVisible="{Binding HasSource}"
+                  ToolTip.Tip="{Binding SourceTooltip}">
+              <Panel Margin="0,0,5,0" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceYouTube}" IsVisible="{Binding IsFromYouTube}" />
+                <PathIcon Data="{StaticResource IconSourceAudius}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceAudius}" IsVisible="{Binding IsFromAudius}" />
+                <PathIcon Data="{StaticResource IconSourceLocal}" Width="11" Height="11" Foreground="{DynamicResource BrushTextMuted}" IsVisible="{Binding IsFromLocalFile}" />
+              </Panel>
+              <TextBlock Grid.Column="1"
+                         Text="{Binding SourceLabel}"
+                         FontSize="10.5"
+                         Foreground="{DynamicResource BrushTextMuted}"
+                         VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" />
+            </Grid>
+          </Panel>
         </StackPanel>
 
         <!-- Vibin Resonance Spark (only visible when a track is loaded) -->
@@ -283,7 +304,7 @@
                 Value="{Binding Volume, Mode=TwoWay}"
                 Foreground="{DynamicResource BrushSliderFillVolume}" />
 
-        <!-- Minimal Native RAM & Quality Readout (sharp 3px) -->
+        <!-- Minimal Native RAM Readout (sharp 3px) -->
         <Border Height="24"
                 CornerRadius="3"
                 Background="{DynamicResource BrushCardBg}"
@@ -299,15 +320,6 @@
                        FontWeight="Medium"
                        Foreground="{DynamicResource BrushTextSecondary}"
                        VerticalAlignment="Center" />
-            <TextBlock Text="·"
-                       FontSize="10.5"
-                       Foreground="{DynamicResource BrushTextDisabled}"
-                       VerticalAlignment="Center" />
-            <TextBlock Text="{Binding QualityLabel}"
-                       FontSize="10.5"
-                       Foreground="{DynamicResource BrushTextMuted}"
-                       VerticalAlignment="Center"
-                       IsVisible="{Binding AudioStatusText, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
             <TextBlock Text="{Binding AudioStatusText}"
                        FontSize="10.5"
                        Foreground="{DynamicResource BrushAccent}"

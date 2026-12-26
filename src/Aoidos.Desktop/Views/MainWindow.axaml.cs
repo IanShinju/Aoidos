@@ -1,3 +1,4 @@
+using Aoidos.Desktop.Controls;
 using Aoidos.Desktop.Platform;
 using Aoidos.Desktop.ViewModels;
 using Avalonia;
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        SmoothScroll.Enable(this);
         TitleBarRegion.PointerPressed += OnTitleBarPointerPressed;
         TitleBarRegion.DoubleTapped += OnTitleBarDoubleTapped;
         KeyDown += OnWindowKeyDown;

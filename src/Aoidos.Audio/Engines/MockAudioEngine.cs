@@ -25,6 +25,7 @@ public sealed class MockAudioEngine : IAudioEngine
     public TimeSpan Duration => CurrentTrack?.Duration ?? TimeSpan.Zero;
     public double Volume => _volume;
     public bool IsMuted => _isMuted;
+    public PlaybackSource? Source => null;
 
     public TimeSpan Position
     {
@@ -45,6 +46,7 @@ public sealed class MockAudioEngine : IAudioEngine
     public event Action<TimeSpan>? PositionChanged;
     public event Action? TrackEnded;
     public event Action<string?>? StatusChanged;
+    public event Action<PlaybackSource?>? SourceChanged { add { } remove { } }
 
     public Task LoadAsync(Track track, CancellationToken ct = default)
     {

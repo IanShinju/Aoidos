@@ -192,10 +192,10 @@
                                 CornerRadius="1"
                                 Background="{DynamicResource BrushAccent}"
                                 Margin="0,4,10,4"
-                                IsVisible="{Binding IsActive}" />
+                                Classes="lyric-mark" />
                         <TextBlock Grid.Column="1"
                                    Text="{Binding Text}"
-                                   MaxWidth="288"
+                                   MaxWidth="276"
                                    HorizontalAlignment="Left"
                                    TextWrapping="Wrap"
                                    LineHeight="24" />

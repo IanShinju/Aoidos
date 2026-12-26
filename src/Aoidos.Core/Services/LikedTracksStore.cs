@@ -137,7 +137,7 @@ public sealed class LikedTracksStore
         public string Title { get; set; } = string.Empty;
         public string Artist { get; set; } = string.Empty;
         public string Album { get; set; } = string.Empty;
-        public double DurationSeconds { get; set; } = 210;
+        public double DurationSeconds { get; set; }
         public string SourceId { get; set; } = "youtube-music";
         public string? ArtworkUrl { get; set; }
         public string? LocalFilePath { get; set; }
@@ -172,7 +172,7 @@ public sealed class LikedTracksStore
             Title = Title,
             Artist = Artist,
             Album = Album,
-            Duration = TimeSpan.FromSeconds(Math.Max(1, DurationSeconds)),
+            Duration = TimeSpan.FromSeconds(Math.Max(0, DurationSeconds)),
             MoodTag = "Curtidas",
             SourceId = SourceId,
             ArtworkUrl = ArtworkUrl,

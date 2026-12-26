@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
+using Aoidos.Core.Models;
+using Aoidos.Core.Services;
 using Aoidos.Core.YouTube;
 
 namespace Aoidos.Audio.Engines;
@@ -129,23 +132,69 @@ public sealed class YtDlpStreamResolver
     }
 
     /// <summary>
-    /// Resolves and downloads a non-YouTube track (e.g. Spotify or imported playlist item) via yt-dlp ytsearch1
+    /// Resolves and downloads a non-YouTube track (e.g. Spotify or imported playlist item) via a yt-dlp search
     /// and caches it locally under the track's own cache key for 0ms instant replay.
     /// </summary>
     public Task<string> GetOrDownloadByQueryAsync(
-        string trackId,
-        string searchQuery,
+        Track track,
         Action<string>? onStatus = null,
         CancellationToken ct = default)
     {
-        var cached = TryGetCachedFile(trackId);
+        var cached = TryGetCachedFile(track.Id);
         if (cached is not null)
             return Task.FromResult(cached);
 
-        var safeId = SanitizeCacheKey(trackId);
-        var target = $"ytsearch1:{searchQuery}";
-        var sharedTask = _inFlight.GetOrAdd(safeId, _ => DownloadInternalAsync(safeId, target, onStatus));
+        var safeId = SanitizeCacheKey(track.Id);
+        var sharedTask = _inFlight.GetOrAdd(safeId, _ => FindAndDownloadAsync(track, safeId, onStatus));
         return sharedTask.WaitAsync(ct);
+    }
+
+    private async Task<string> FindAndDownloadAsync(Track track, string safeId, Action<string>? onStatus)
+    {
+        try
+        {
+            var version = TrackMatcher.FindBest(track, await SearchAsync(track, onStatus).ConfigureAwait(false))
+                ?? throw new InvalidOperationException("Não encontrei a versão original desta música.");
+            return await DownloadInternalAsync(safeId, $"https://music.youtube.com/watch?v={version.Id}", onStatus).ConfigureAwait(false);
+        }
+        finally
+        {
+            _inFlight.TryRemove(safeId, out _);
+        }
+    }
+
+    private async Task<IReadOnlyList<Track>> SearchAsync(Track track, Action<string>? onStatus)
+    {
+        var ytDlpPath = await EnsureYtDlpAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
+        var (_, stdout, _) = await RunProcessAsync(ytDlpPath,
+        [
+            "--no-warnings",
+            "--no-check-certificates",
+            "--encoding", "utf-8",
+            "--flat-playlist",
+            "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s",
+            $"ytsearch10:{track.Artist} - {track.Title}"
+        ], CancellationToken.None).ConfigureAwait(false);
+
+        return stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t', 4))
+            .Where(parts => parts.Length == 4)
+            .Select(parts => new Track
+            {
+                Id = parts[0],
+                Title = parts[3],
+                Artist = parts[2],
+                Album = string.Empty,
+                Duration = double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+                    ? TimeSpan.FromSeconds(seconds)
+                    : TimeSpan.Zero,
+                MoodTag = string.Empty,
+                AccentHex = string.Empty,
+                CoverStartHex = string.Empty,
+                CoverEndHex = string.Empty,
+                Monogram = string.Empty
+            })
+            .ToList();
     }
 
     private async Task<string> DownloadInternalAsync(string safeId, string ytDlpTarget, Action<string>? onStatus)
@@ -162,6 +211,7 @@ public sealed class YtDlpStreamResolver
             var outTemplate = stagingPrefix + ".%(ext)s";
 
             // Prefer AAC in M4A/MP4 containers (MediaFoundation-native); sanitize DASH edit lists below.
+            // 141 is AAC 256 kbps, offered to YouTube Premium accounts; everyone else gets 140, at 128 kbps.
             var args = new List<string>
             {
                 "--no-playlist",
@@ -169,7 +219,7 @@ public sealed class YtDlpStreamResolver
                 "--no-check-certificates",
                 "--js-runtimes", "node",
                 "--remote-components", "ejs:github",
-                "-f", "140/bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a][protocol=https]/bestaudio[ext=mp3]/18/best[ext=mp4][acodec!=none]/bestaudio/best",
+                "-f", "141/140/bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a][protocol=https]/bestaudio[ext=mp3]/18/best[ext=mp4][acodec!=none]/bestaudio/best",
                 "--print", "after_move:filepath",
                 "-o", outTemplate
             };
@@ -309,6 +359,7 @@ public sealed class YtDlpStreamResolver
             FileName = fileName,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true
         };

@@ -1,7 +1,10 @@
 using System.Collections.Concurrent;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 
 namespace Aoidos.Desktop.Controls;
@@ -189,28 +192,49 @@ public partial class CoverArtControl : UserControl
         _loadedUrl = url;
         var targetWidth = !double.IsNaN(Width) && Width > 0 ? Width : 128;
         var decodeWidth = targetWidth <= 64 ? 96 : (targetWidth <= 180 ? 192 : 320);
-        var bitmap = await ArtworkCache.GetOrLoadAsync(url, decodeWidth);
-
-        Dispatcher.UIThread.Post(() =>
+        var loading = ArtworkCache.GetOrLoadAsync(url, decodeWidth);
+        if (loading.IsCompletedSuccessfully && Dispatcher.UIThread.CheckAccess())
         {
-            if (!_isAttached || _loadedUrl != url || ArtworkImage is null)
-                return;
+            ShowImage(url, loading.Result, fadeIn: false);
+            return;
+        }
 
-            if (bitmap is not null)
+        var bitmap = await loading;
+        Dispatcher.UIThread.Post(() => ShowImage(url, bitmap, fadeIn: true));
+    }
+
+    // Never share one instance: a Transitions list keeps every control it was given to alive
+    private static Transitions CreateFadeIn() =>
+    [
+        new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(220), Easing = new CubicEaseOut() }
+    ];
+
+    private void ShowImage(string url, Bitmap? bitmap, bool fadeIn)
+    {
+        if (!_isAttached || _loadedUrl != url || ArtworkImage is null)
+            return;
+
+        if (bitmap is not null)
+        {
+            ArtworkImage.Transitions = null;
+            ArtworkImage.Opacity = fadeIn ? 0 : 1;
+            ArtworkImage.Source = bitmap;
+            ArtworkImage.IsVisible = true;
+            if (fadeIn)
             {
-                ArtworkImage.Source = bitmap;
-                ArtworkImage.IsVisible = true;
-                AccentRing.IsVisible = false;
-                MonogramText.IsVisible = false;
-                AoidosEmblemGlyph.IsVisible = false;
-                LikedGlyph.IsVisible = false;
+                ArtworkImage.Transitions = CreateFadeIn();
+                ArtworkImage.Opacity = 1;
             }
-            else
-            {
-                ArtworkImage.Source = null;
-                ArtworkImage.IsVisible = false;
-                UpdateVisuals();
-            }
-        });
+            AccentRing.IsVisible = false;
+            MonogramText.IsVisible = false;
+            AoidosEmblemGlyph.IsVisible = false;
+            LikedGlyph.IsVisible = false;
+        }
+        else
+        {
+            ArtworkImage.Source = null;
+            ArtworkImage.IsVisible = false;
+            UpdateVisuals();
+        }
     }
 }

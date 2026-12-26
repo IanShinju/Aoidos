@@ -18,6 +18,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 {
     private const string Origin = "https://music.youtube.com";
     private const string ClientVersion = "1.20250201.01.00";
+    private const int MaxExtraHomePages = 3;
 
     private static readonly string[] PaletteStarts =
         ["#2B323D", "#22332F", "#382C22", "#262E3E", "#332833", "#2A3538"];
@@ -27,11 +28,15 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         ["#D4A574", "#7FA89B", "#8FA4BC", "#C79B7A", "#93A89E", "#A49BBF"];
 
     private readonly HttpClient _http;
+    private DateTime _signedOutSearchPausedUntil;
     private readonly LocalSessionStore? _sessionStore;
     private YouTubeAuthSession? _session;
     private List<Track> _cachedTracks = [];
     private IReadOnlyList<Track>? _cachedHistory;
     private IReadOnlyList<Playlist>? _cachedUserPlaylists;
+    private readonly HashSet<string> _homeSeenTitles = new(StringComparer.OrdinalIgnoreCase);
+    private string? _homeContinuation;
+    private int _homeExtraPages;
 
     public YtMusicInnerTubeClient(YouTubeAuthSession? session = null, LocalSessionStore? sessionStore = null)
     {
@@ -60,6 +65,9 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         _cachedTracks.Clear();
         _cachedHistory = null;
         _cachedUserPlaylists = null;
+        _homeContinuation = null;
+        _homeExtraPages = 0;
+        _homeSeenTitles.Clear();
     }
 
     public async Task<AccountConnectResult> VerifyAndConnectAsync(YouTubeAuthSession session, CancellationToken ct = default)
@@ -96,110 +104,163 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         }
     }
 
+    public bool HasMoreHomeSections =>
+        !string.IsNullOrWhiteSpace(_homeContinuation) && _homeExtraPages < MaxExtraHomePages;
+
     public async Task<IReadOnlyList<HomeSection>> GetHomeFeedAsync(string? moodFilter = null, CancellationToken ct = default)
     {
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        var homeTask = PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_home"
         }, ct);
+        var historyTask = GetHistoryTracksAsync(ct);
+        await Task.WhenAll(homeTask, historyTask).ConfigureAwait(false);
 
-        var quickPicks = new List<Track>();
-        var playlists = new List<Playlist>();
-        var mixes = new List<Playlist>();
+        _homeContinuation = null;
+        _homeExtraPages = 0;
+        _homeSeenTitles.Clear();
 
-        if (doc is not null)
+        var shelves = new List<HomeSection>();
+        using (var doc = homeTask.Result)
         {
-            var seenTrackIds = new HashSet<string>(StringComparer.Ordinal);
-            var seenPlIds = new HashSet<string>(StringComparer.Ordinal);
-            var seenMixIds = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var shelf in FindElementsByKey(doc.RootElement, "musicCarouselShelfRenderer"))
+            if (doc is not null)
             {
-                var headerTitle = TryGetPath(shelf, "header", "musicCarouselShelfBasicHeaderRenderer", "title", out var titleEl)
-                    ? ExtractText(titleEl) ?? string.Empty
-                    : string.Empty;
-
-                if (!shelf.TryGetProperty("contents", out var contents) || contents.ValueKind != JsonValueKind.Array)
-                    continue;
-
-                foreach (var item in contents.EnumerateArray())
-                {
-                    if (item.ValueKind != JsonValueKind.Object)
-                        continue;
-
-                    if (item.TryGetProperty("musicResponsiveListItemRenderer", out var trackObj) &&
-                        trackObj.ValueKind == JsonValueKind.Object)
-                    {
-                        var track = ParseTrackFromResponsiveItem(trackObj);
-                        if (track is not null && seenTrackIds.Add(track.Id))
-                            quickPicks.Add(track);
-                    }
-                    else if (item.TryGetProperty("musicTwoRowItemRenderer", out var cardObj) &&
-                             cardObj.ValueKind == JsonValueKind.Object)
-                    {
-                        var pl = ParsePlaylistFromTwoRowItem(cardObj, headerTitle);
-                        if (pl is null)
-                            continue;
-
-                        var isMix = headerTitle.Contains("mix", StringComparison.OrdinalIgnoreCase) ||
-                                    pl.Title.Contains("mix", StringComparison.OrdinalIgnoreCase);
-
-                        if (isMix)
-                        {
-                            if (seenMixIds.Add(pl.Id)) mixes.Add(pl);
-                        }
-                        else
-                        {
-                            if (seenPlIds.Add(pl.Id)) playlists.Add(pl);
-                        }
-                    }
-                }
+                shelves = ParseHomeShelves(doc.RootElement);
+                _homeContinuation = ExtractContinuationToken(doc.RootElement);
             }
         }
 
+        // The first shelf made mostly of songs ("Ouvir de novo" / "Escolhas rápidas") feeds the quick-pick grid
+        var quickShelf = shelves.FirstOrDefault(s => s.Cards.Count(c => c.Track is not null) * 2 > s.Cards.Count);
+        var quickPicks = quickShelf?.Cards.Where(c => c.Track is not null).Select(c => c.Track!).ToList() ?? [];
         if (quickPicks.Count > 0)
             _cachedTracks = quickPicks;
 
-        var likedOrTop = await GetMostPlayedAsync(ct);
-
-        var sections = new List<HomeSection>
+        var sections = new List<HomeSection>(shelves.Count + 2);
+        if (quickPicks.Count > 0)
         {
-            new()
+            sections.Add(new HomeSection
             {
                 Id = "yt-quick-picks",
                 Title = "Ouvir novamente",
                 Subtitle = "Direto do seu feed do YouTube Music",
                 Layout = HomeSectionLayout.QuickPicksGrid,
-                Tracks = quickPicks.Take(8).ToList()
-            },
-            new()
-            {
-                Id = "yt-recommended",
-                Title = "Playlists recomendadas",
-                Subtitle = "Recomendações personalizadas da sua conta",
-                Layout = HomeSectionLayout.PlaylistCarousel,
-                Playlists = playlists.Take(10).ToList()
-            },
-            new()
+                SourceId = "youtube-music",
+                Tracks = quickPicks
+            });
+        }
+
+        sections.AddRange(shelves.Where(s => !ReferenceEquals(s, quickShelf)));
+
+        var likedOrTop = await GetMostPlayedAsync(ct).ConfigureAwait(false);
+        if (likedOrTop.Count > 0)
+        {
+            sections.Add(new HomeSection
             {
                 Id = "yt-most-played",
                 Title = "Mais ouvidas",
                 Subtitle = "Histórico recente e favoritas",
                 Layout = HomeSectionLayout.RankedTrackList,
-                Tracks = likedOrTop.Take(6).ToList()
-            },
-            new()
-            {
-                Id = "yt-mixes",
-                Title = "Mixes para você",
-                Subtitle = "Mixes gerados pelo YouTube Music",
-                Layout = HomeSectionLayout.PersonalMixes,
-                Playlists = (mixes.Count > 0 ? mixes : playlists.Skip(5)).Take(8).ToList()
-            }
-        };
+                SourceId = "youtube-music",
+                Tracks = likedOrTop.Take(8).ToList()
+            });
+        }
 
         return sections;
     }
+
+    /// <summary>
+    /// Fetches the next page of the home feed (one small request), or an empty list when there is nothing left.
+    /// </summary>
+    public async Task<IReadOnlyList<HomeSection>> GetMoreHomeSectionsAsync(CancellationToken ct = default)
+    {
+        if (!HasMoreHomeSections)
+            return [];
+
+        var token = _homeContinuation;
+        _homeExtraPages++;
+
+        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        {
+            ["continuation"] = token
+        }, ct).ConfigureAwait(false);
+
+        if (doc is null)
+        {
+            _homeContinuation = null;
+            return [];
+        }
+
+        _homeContinuation = ExtractContinuationToken(doc.RootElement);
+        return ParseHomeShelves(doc.RootElement);
+    }
+
+    private List<HomeSection> ParseHomeShelves(JsonElement root)
+    {
+        var sections = new List<HomeSection>();
+
+        foreach (var shelf in FindElementsByKey(root, "musicCarouselShelfRenderer"))
+        {
+            if (!TryGetPath(shelf, "header", "musicCarouselShelfBasicHeaderRenderer", out var header) ||
+                !shelf.TryGetProperty("contents", out var contents) ||
+                contents.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            var title = header.TryGetProperty("title", out var titleEl) ? ExtractText(titleEl) : null;
+            if (string.IsNullOrWhiteSpace(title))
+                continue;
+
+            var cards = new List<HomeCard>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var item in contents.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                    continue;
+
+                HomeCard? card = null;
+                if (item.TryGetProperty("musicResponsiveListItemRenderer", out var rowObj) &&
+                    rowObj.ValueKind == JsonValueKind.Object)
+                {
+                    if (ParseTrackFromResponsiveItem(rowObj) is { } rowTrack)
+                        card = new HomeCard(null, rowTrack);
+                }
+                else if (item.TryGetProperty("musicTwoRowItemRenderer", out var cardObj) &&
+                         cardObj.ValueKind == JsonValueKind.Object)
+                {
+                    if (ParseTrackFromTwoRowItem(cardObj) is { } cardTrack)
+                        card = new HomeCard(null, cardTrack);
+                    else if (ParsePlaylistFromTwoRowItem(cardObj, title) is { } pl && IsOpenableHomePlaylist(pl.Id))
+                        card = new HomeCard(pl, null);
+                }
+
+                if (card is not null && seen.Add(card.Id))
+                    cards.Add(card);
+            }
+
+            if (cards.Count == 0 || !_homeSeenTitles.Add(title))
+                continue;
+
+            sections.Add(new HomeSection
+            {
+                Id = $"yt-shelf:{title.ToLowerInvariant()}",
+                Title = title,
+                Subtitle = "YouTube Music",
+                Layout = HomeSectionLayout.PlaylistCarousel,
+                SourceId = "youtube-music",
+                Cards = cards
+            });
+        }
+
+        return sections;
+    }
+
+    // Podcast shows (MPSP) and episodes (MPED) have no track list the app can open
+    private static bool IsOpenableHomePlaylist(string browseId) =>
+        browseId.StartsWith("VL", StringComparison.OrdinalIgnoreCase) ||
+        browseId.StartsWith("MPRE", StringComparison.OrdinalIgnoreCase);
 
     public async Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default)
     {
@@ -410,6 +471,40 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return _cachedHistory;
     }
 
+    /// <summary>
+    /// Only catalog songs, without user uploads (the "Músicas" tab of YouTube Music). Asked without the account first:
+    /// signed-in results are personalized to the point of leaving out the very song that was typed.
+    /// </summary>
+    public async Task<IReadOnlyList<Track>> SearchSongsAsync(string query, CancellationToken ct = default)
+    {
+        Task<JsonDocument?> PostAsync(bool useAccount, CancellationToken token) => PostInnerTubeAsync("/youtubei/v1/search", new JsonObject
+        {
+            ["query"] = query,
+            ["params"] = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
+        }, token, useAccount);
+
+        JsonDocument? doc = null;
+        if (DateTime.UtcNow >= _signedOutSearchPausedUntil)
+        {
+            try
+            {
+                // Someone is waiting for the song to start
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(4));
+                doc = await PostAsync(useAccount: false, limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { }
+
+            // YouTube refuses signed-out searches for a while when it gets too many; asking again would only prolong it
+            if (doc is null)
+                _signedOutSearchPausedUntil = DateTime.UtcNow.AddHours(1);
+        }
+
+        doc ??= await PostAsync(useAccount: true, ct).ConfigureAwait(false);
+        using (doc)
+            return doc is null ? [] : ExtractTracksFromBrowse(doc.RootElement);
+    }
+
     public async Task<SearchResult> SearchAsync(string query, CancellationToken ct = default)
     {
         var q = query.Trim();
@@ -473,7 +568,11 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return new SearchResult(q, tracks.FirstOrDefault(), tracks, playlists);
     }
 
-    public async Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default)
+    public Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default) =>
+        GetRadioAsync(seedTrack, maxTracks: 22, ct);
+
+    /// <summary>One request returns up to 50 songs that go well with the seed.</summary>
+    public async Task<IReadOnlyList<Track>> GetRadioAsync(Track seedTrack, int maxTracks, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(seedTrack.Id))
             return Array.Empty<Track>();
@@ -544,7 +643,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
                 QualityLabel = "YT Music"
             });
 
-            if (result.Count >= 22)
+            if (result.Count >= maxTracks)
                 break;
         }
 
@@ -563,9 +662,10 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return Task.FromResult(true);
     }
 
-    private async Task<JsonDocument?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct)
+    private async Task<JsonDocument?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct, bool useAccount = true)
     {
-        if (_session is null || !_session.IsValid)
+        var session = useAccount ? _session : null;
+        if (useAccount && session is not { IsValid: true })
             return null;
 
         body["context"] = new JsonObject
@@ -584,9 +684,9 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
         };
 
-        var ua = string.IsNullOrWhiteSpace(_session.UserAgent)
+        var ua = string.IsNullOrWhiteSpace(session?.UserAgent)
             ? YouTubeAuthSession.DefaultUserAgent
-            : _session.UserAgent;
+            : session.UserAgent;
 
         request.Headers.TryAddWithoutValidation("User-Agent", ua);
         request.Headers.TryAddWithoutValidation("Origin", Origin);
@@ -594,17 +694,21 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         request.Headers.TryAddWithoutValidation("X-Origin", Origin);
         request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", "67");
         request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", ClientVersion);
-        request.Headers.TryAddWithoutValidation("X-Goog-AuthUser", _session.AuthUserIndex ?? "0");
-        request.Headers.TryAddWithoutValidation("Cookie", _session.CookieHeader);
 
-        var auth = _session.BuildAuthorizationHeader(Origin);
-        if (!string.IsNullOrEmpty(auth))
-            request.Headers.TryAddWithoutValidation("Authorization", auth);
+        if (session is not null)
+        {
+            request.Headers.TryAddWithoutValidation("X-Goog-AuthUser", session.AuthUserIndex ?? "0");
+            request.Headers.TryAddWithoutValidation("Cookie", session.CookieHeader);
+
+            var auth = session.BuildAuthorizationHeader(Origin);
+            if (!string.IsNullOrEmpty(auth))
+                request.Headers.TryAddWithoutValidation("Authorization", auth);
+        }
 
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (response.Headers.TryGetValues("Set-Cookie", out var setCookies) && _session.MergeSetCookies(setCookies))
+        if (session is not null && response.Headers.TryGetValues("Set-Cookie", out var setCookies) && session.MergeSetCookies(setCookies))
         {
-            _sessionStore?.Save(_session);
+            _sessionStore?.Save(session);
         }
 
         if (!response.IsSuccessStatusCode)
@@ -660,6 +764,8 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return tracks;
     }
 
+    private static readonly HashSet<string> ResultKinds = new(StringComparer.OrdinalIgnoreCase) { "Música", "Vídeo", "Song", "Video" };
+
     private Track? ParseTrackFromResponsiveItem(JsonElement obj)
     {
         string? videoId = null;
@@ -676,6 +782,10 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         var metaRaw = ExtractFlexColumnText(obj, 1) ?? "YouTube Music";
         var parts = metaRaw.Split("•", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+        // Mixed search results start with the kind of result: "Música • Artista • Álbum"
+        if (parts.Length > 1 && ResultKinds.Contains(parts[0]))
+            parts = parts[1..];
         var artist = parts.Length > 0 ? parts[0] : "YouTube Music";
 
         var candidateAlbum = parts.Skip(1).FirstOrDefault(p => !IsNoiseMetadata(p))
@@ -700,6 +810,47 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             Duration = duration,
             PlayCount = 0,
             IsLiked = false,
+            MoodTag = "YouTube",
+            ArtworkUrl = thumb,
+            AccentHex = PaletteAccents[hash % PaletteAccents.Length],
+            CoverStartHex = PaletteStarts[hash % PaletteStarts.Length],
+            CoverEndHex = PaletteEnds[hash % PaletteEnds.Length],
+            Monogram = MakeMonogram(title),
+            QualityLabel = "YT Music"
+        };
+    }
+
+    /// <summary>Songs and videos shown as cards ("Ouvir de novo", "Favoritos antigos") link to a watchEndpoint.</summary>
+    private static Track? ParseTrackFromTwoRowItem(JsonElement obj)
+    {
+        if (!TryGetPath(obj, "navigationEndpoint", "watchEndpoint", out var watch) ||
+            watch.ValueKind != JsonValueKind.Object ||
+            !watch.TryGetProperty("videoId", out var vidEl) || vidEl.ValueKind != JsonValueKind.String)
+            return null;
+
+        if (FindFirstStringByKey(watch, "musicVideoType") is { } videoType &&
+            videoType.Contains("PODCAST", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var videoId = vidEl.GetString();
+        var title = obj.TryGetProperty("title", out var titleEl) ? ExtractText(titleEl) : null;
+        if (string.IsNullOrWhiteSpace(videoId) || string.IsNullOrWhiteSpace(title))
+            return null;
+
+        var meta = (obj.TryGetProperty("subtitle", out var subEl) ? ExtractText(subEl) : null) ?? string.Empty;
+        var artist = meta
+            .Split("•", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(p => !IsNoiseMetadata(p)) ?? "YouTube Music";
+        var thumb = obj.TryGetProperty("thumbnailRenderer", out var th) ? ExtractThumbnailUrl(th) : null;
+        var hash = Math.Abs(videoId.GetHashCode());
+
+        return new Track
+        {
+            Id = videoId,
+            Title = title,
+            Artist = artist,
+            Album = "YouTube Music",
+            Duration = TimeSpan.Zero, // Cards carry no length; the player fills it in on playback
             MoodTag = "YouTube",
             ArtworkUrl = thumb,
             AccentHex = PaletteAccents[hash % PaletteAccents.Length],
@@ -989,7 +1140,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
     private static TimeSpan ParseDuration(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
-            return TimeSpan.FromSeconds(210);
+            return TimeSpan.Zero; // unknown
 
         var parts = raw.Trim().Split(':');
         if (parts.Length == 2 && int.TryParse(parts[0], out var m) && int.TryParse(parts[1], out var s))
@@ -998,7 +1149,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (parts.Length == 3 && int.TryParse(parts[0], out var h) && int.TryParse(parts[1], out var m2) && int.TryParse(parts[2], out var s2))
             return new TimeSpan(h, m2, s2);
 
-        return TimeSpan.FromSeconds(210);
+        return TimeSpan.Zero;
     }
 
     private static bool IsNoiseMetadata(string value)

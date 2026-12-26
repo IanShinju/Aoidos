@@ -21,7 +21,7 @@ public sealed class Track
     public string QualityLabel { get; init; } = "Opus 256k";
 
     public string DurationFormatted =>
-        Duration.TotalHours >= 1
-            ? Duration.ToString(@"h\:mm\:ss")
-            : Duration.ToString(@"mm\:ss");
+        Duration <= TimeSpan.Zero ? string.Empty
+        : Duration.TotalHours >= 1 ? Duration.ToString(@"h\:mm\:ss")
+        : Duration.ToString(@"mm\:ss");
 }

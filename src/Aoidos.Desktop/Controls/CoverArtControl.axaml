@@ -44,7 +44,7 @@
                  Foreground="#DCE2EC"
                  LetterSpacing="1" />
 
-      <!-- Real YouTube Music album/single cover (zero per-item Transition allocation) -->
+      <!-- Real album/single cover: fades in when it arrives, appears at once when already in memory -->
       <Image Name="ArtworkImage"
              Stretch="UniformToFill"
              IsVisible="False" />

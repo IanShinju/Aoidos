@@ -24,6 +24,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
     private const string PathfinderUrl = "https://api-partner.spotify.com/pathfinder/v2/query";
     private const string FallbackLibraryHash = "83c39c86ce0bd2f045ba068154ef1bf7a75483951fa1c7f1bf28a77b9540f38c";
     private const string FallbackFetchPlaylistHash = "5c94045b048151be305a86df3e5c339309cbe07082e2f7975dbf14b055b06e6b";
+    private const string FallbackLikedTracksHash = "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240";
     private const string FallbackHomeHash = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b";
 
     private static readonly string[] PaletteStarts = ["#1E362A", "#22332F", "#1E2E2B", "#26362E", "#21312A"];
@@ -36,7 +37,6 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
 
     private SpotifyAuthSession? _session;
     private IReadOnlyList<Playlist>? _cachedPlaylists;
-    private IReadOnlyList<Playlist>? _cachedHomePlaylists;
     private IReadOnlyList<Track>? _cachedTopTracks;
     private IReadOnlyList<Track>? _cachedHistory;
     private IReadOnlyList<Track>? _cachedLiked;
@@ -116,7 +116,6 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
     private void ClearCaches()
     {
         _cachedPlaylists = null;
-        _cachedHomePlaylists = null;
         _cachedTopTracks = null;
         _cachedHistory = null;
         _cachedLiked = null;
@@ -132,7 +131,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         await Task.WhenAll(playlistsTask, homeTask).ConfigureAwait(false);
 
         var userPlaylists = playlistsTask.Result;
-        var (homePlaylists, homeTracks) = homeTask.Result;
+        var (homeSections, homeTracks) = homeTask.Result;
 
         // Ensure we always have rich Spotify tracks for QuickPicks & MostPlayed in the Unified Hub
         var quickTracks = new List<Track>(homeTracks);
@@ -169,40 +168,40 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         _cachedHistory = quickTracks.Take(20).ToList();
         _cachedTopTracks = quickTracks.Skip(4).Concat(quickTracks.Take(4)).Take(20).ToList();
 
-        var combinedPlaylists = homePlaylists
-            .Concat(userPlaylists.Where(p => !p.IsLikedCollection))
-            .GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .Take(10)
-            .ToList();
-
-        return
-        [
-            new HomeSection
+        var sections = new List<HomeSection>(homeSections.Count + 3)
+        {
+            new()
             {
                 Id = "sp-recent",
                 Title = "Ouvir novamente",
                 Subtitle = "Direto do seu Spotify",
                 Layout = HomeSectionLayout.QuickPicksGrid,
-                Tracks = quickTracks.Take(8).ToList()
-            },
-            new HomeSection
-            {
-                Id = "sp-playlists",
-                Title = "Playlists do Spotify",
-                Subtitle = "Suas playlists e recomendações do Spotify",
-                Layout = HomeSectionLayout.PlaylistCarousel,
-                Playlists = combinedPlaylists
-            },
-            new HomeSection
-            {
-                Id = "sp-top",
-                Title = "Mais ouvidas",
-                Subtitle = "Destaques da sua biblioteca no Spotify",
-                Layout = HomeSectionLayout.RankedTrackList,
-                Tracks = _cachedTopTracks.Take(8).ToList()
+                SourceId = "spotify",
+                Tracks = quickTracks.Take(12).ToList()
             }
-        ];
+        };
+
+        sections.AddRange(homeSections);
+        sections.Add(new HomeSection
+        {
+            Id = "sp-playlists",
+            Title = "Suas playlists do Spotify",
+            Subtitle = "Spotify",
+            Layout = HomeSectionLayout.PlaylistCarousel,
+            SourceId = "spotify",
+            Playlists = userPlaylists.Where(p => !p.IsLikedCollection).Take(20).ToList()
+        });
+        sections.Add(new HomeSection
+        {
+            Id = "sp-top",
+            Title = "Mais ouvidas",
+            Subtitle = "Destaques da sua biblioteca no Spotify",
+            Layout = HomeSectionLayout.RankedTrackList,
+            SourceId = "spotify",
+            Tracks = _cachedTopTracks.Take(8).ToList()
+        });
+
+        return sections.Where(s => s.HasContent).ToList();
     }
 
     public async Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default)
@@ -311,40 +310,46 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         if (_cachedLiked is { Count: > 0 })
             return _cachedLiked;
 
+        const int pageSize = 50;
+        const int maxTracks = 2000;
+
         var list = new List<Track>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int totalCount = int.MaxValue;
 
-        // Use captured fetchLibraryTracks hash if available
-        if (_session?.OperationHashes.TryGetValue("fetchLibraryTracks", out var likedHash) == true)
+        for (int offset = 0; offset < Math.Min(totalCount, maxTracks); offset += pageSize)
         {
-            var varsJson = _session.OperationVariables.TryGetValue("fetchLibraryTracks", out var savedVars)
-                ? savedVars
-                : """{"offset":0,"limit":50}""";
-
-            using var doc = await PostPathfinderAsync("fetchLibraryTracks", varsJson, likedHash, ct).ConfigureAwait(false);
-            if (doc is not null)
+            var varsJson = JsonSerializer.Serialize(new { offset, limit = pageSize });
+            using var doc = await PostPathfinderAsync("fetchLibraryTracks", varsJson, FallbackLikedTracksHash, ct).ConfigureAwait(false);
+            if (doc is null ||
+                !TryGetPath(doc.RootElement, "data", "me", "library", out var library) ||
+                !library.TryGetProperty("tracks", out var page) ||
+                !page.TryGetProperty("items", out var items) ||
+                items.ValueKind != JsonValueKind.Array)
             {
-                foreach (var trk in ExtractPathfinderTracksAnywhere(doc.RootElement, "Músicas Curtidas"))
-                {
-                    trk.IsLiked = true;
-                    if (list.All(x => x.Id != trk.Id))
-                        list.Add(trk);
-                }
+                return list; // not cached, so the next call tries again
             }
-        }
 
-        // Fallback: if fetchLibraryTracks hash wasn't captured yet, sample tracks from user's top 2 Spotify playlists
-        if (list.Count == 0)
-        {
-            var pls = await GetUserPlaylistsAsync(ct).ConfigureAwait(false);
-            foreach (var pl in pls.Where(p => !p.IsLikedCollection && p.Id.StartsWith("sp:pl:", StringComparison.OrdinalIgnoreCase)).Take(2))
+            if (page.TryGetProperty("totalCount", out var total) && total.ValueKind == JsonValueKind.Number)
+                totalCount = total.GetInt32();
+            if (items.GetArrayLength() == 0)
+                break;
+
+            foreach (var item in items.EnumerateArray())
             {
-                var full = await GetPlaylistByIdAsync(pl.Id, ct).ConfigureAwait(false);
-                if (full is null) continue;
-                foreach (var trk in full.Tracks.Take(15))
-                {
-                    if (list.All(x => x.Id != trk.Id))
-                        list.Add(trk);
-                }
+                if (!item.TryGetProperty("track", out var wrapper) || !wrapper.TryGetProperty("data", out var data))
+                    continue;
+
+                // Here the track address sits next to the track data instead of inside it
+                var uri = wrapper.TryGetProperty("_uri", out var uriEl) && uriEl.ValueKind == JsonValueKind.String
+                    ? uriEl.GetString()
+                    : null;
+                var track = ParsePathfinderTrackObject(data, "Músicas Curtidas", uri);
+                if (track is null || !seen.Add(track.Id))
+                    continue;
+
+                track.IsLiked = true;
+                list.Add(track);
             }
         }
 
@@ -440,48 +445,90 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         };
     }
 
-    private async Task<(List<Playlist> Playlists, List<Track> Tracks)> FetchHomeRecommendationsAsync(CancellationToken ct)
+    private async Task<(List<HomeSection> Sections, List<Track> Tracks)> FetchHomeRecommendationsAsync(CancellationToken ct)
     {
-        var playlists = new List<Playlist>();
-        var tracks = new List<Track>();
-
         if (_session is null)
-            return (playlists, tracks);
+            return ([], []);
 
         // Use exact captured variables for `home` (includes homeEndUserIntegration required by Spotify GraphQL)
         if (!_session.OperationVariables.TryGetValue("home", out var homeVars) || string.IsNullOrWhiteSpace(homeVars))
-            return (playlists, tracks);
+            return ([], []);
 
         using var doc = await PostPathfinderAsync("home", homeVars, FallbackHomeHash, ct).ConfigureAwait(false);
-        if (doc is null)
-            return (playlists, tracks);
+        return doc is null
+            ? ([], [])
+            : (ParseHomeSections(doc.RootElement), ExtractPathfinderTracksAnywhere(doc.RootElement, "Spotify"));
+    }
 
-        var seenPl = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var seenTrk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Keeps Spotify's own home sections and titles. Sections with a single suggestion (Spotify sends about
+    /// twenty of them) are grouped into one carousel; artists and podcasts are skipped because the app can't open them.
+    /// </summary>
+    private static List<HomeSection> ParseHomeSections(JsonElement root)
+    {
+        const int minCardsPerSection = 3;
+        var sections = new List<HomeSection>();
+        var usedTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var singles = new List<HomeCard>();
 
-        foreach (var el in WalkObjects(doc.RootElement))
+        foreach (var node in WalkObjects(root))
         {
-            if (!el.TryGetProperty("__typename", out var tnEl) || tnEl.ValueKind != JsonValueKind.String)
+            if (!TryGetPath(node, "sectionItems", "items", out var items) || items.ValueKind != JsonValueKind.Array)
                 continue;
 
-            var tn = tnEl.GetString();
-            if (tn == "PlaylistResponseWrapper")
+            var cards = new List<HomeCard>();
+            foreach (var item in items.EnumerateArray())
             {
-                var pl = ParsePathfinderPlaylistWrapper(el);
-                if (pl is not null && seenPl.Add(pl.Id))
-                    playlists.Add(pl);
+                if (item.ValueKind != JsonValueKind.Object ||
+                    !item.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Object ||
+                    !content.TryGetProperty("__typename", out var tnEl) || tnEl.ValueKind != JsonValueKind.String)
+                {
+                    continue;
+                }
+
+                var pl = tnEl.GetString() switch
+                {
+                    "PlaylistResponseWrapper" => ParsePathfinderPlaylistWrapper(content, preferDescription: true),
+                    "AlbumResponseWrapper" => ParsePathfinderAlbumWrapper(content),
+                    _ => null
+                };
+                if (pl is not null && cards.All(c => c.Id != pl.Id))
+                    cards.Add(new HomeCard(pl, null));
             }
-            else if (tn == "Track")
+
+            // Only the shortcuts block at the top of Spotify's home comes without a title
+            var title = TryGetPath(node, "data", "title", "transformedLabel", out var tEl) && tEl.ValueKind == JsonValueKind.String
+                ? tEl.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(title))
+                title = "Atalhos do Spotify";
+
+            if (cards.Count < minCardsPerSection || !usedTitles.Add(title))
             {
-                var trk = ParsePathfinderTrackObject(el, fallbackAlbum: "Spotify");
-                if (trk is not null && seenTrk.Add(trk.Id))
-                    tracks.Add(trk);
+                singles.AddRange(cards);
+                continue;
             }
+
+            sections.Add(CreateHomeSection($"sp-home:{title.ToLowerInvariant()}", title, cards));
         }
 
-        _cachedHomePlaylists = playlists;
-        return (playlists, tracks);
+        var shown = sections.SelectMany(s => s.Cards).Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var extra = singles.Where(c => shown.Add(c.Id)).Take(20).ToList();
+        if (extra.Count > 0)
+            sections.Insert(Math.Min(2, sections.Count), CreateHomeSection("sp-home-extra", "Mais sugestões para você", extra));
+
+        return sections;
     }
+
+    private static HomeSection CreateHomeSection(string id, string title, List<HomeCard> cards) => new()
+    {
+        Id = id,
+        Title = title,
+        Subtitle = "Spotify",
+        Layout = HomeSectionLayout.PlaylistCarousel,
+        SourceId = "spotify",
+        Cards = cards
+    };
 
     private async Task<Playlist?> FetchPathfinderPlaylistAsync(string playlistId, CancellationToken ct)
     {
@@ -594,6 +641,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
 
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         req.Headers.TryAddWithoutValidation("Accept", "application/json");
+        req.Headers.TryAddWithoutValidation("Accept-Language", "pt-BR");
         req.Headers.TryAddWithoutValidation("App-Platform", "WebPlayer");
         req.Headers.TryAddWithoutValidation("Origin", "https://open.spotify.com");
         req.Headers.TryAddWithoutValidation("Referer", "https://open.spotify.com/");
@@ -720,7 +768,51 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         Monogram = "★"
     };
 
-    private static Playlist? ParsePathfinderPlaylistWrapper(JsonElement wrapper)
+    private static Playlist? ParsePathfinderAlbumWrapper(JsonElement wrapper)
+    {
+        if (!wrapper.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var uri = data.TryGetProperty("uri", out var uEl) && uEl.ValueKind == JsonValueKind.String ? uEl.GetString() : null;
+        var name = data.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String ? nEl.GetString() : null;
+        const string prefix = "spotify:album:";
+        if (string.IsNullOrWhiteSpace(name) || uri is null || !uri.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var artists = new List<string>();
+        if (TryGetPath(data, "artists", "items", out var artistItems) && artistItems.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var a in artistItems.EnumerateArray())
+            {
+                if (TryGetPath(a, "profile", "name", out var an) && an.GetString() is { Length: > 0 } artist)
+                    artists.Add(artist);
+            }
+        }
+
+        var id = uri[prefix.Length..];
+        var hash = Math.Abs(id.GetHashCode());
+        var subtitle = artists.Count > 0 ? $"Álbum · {string.Join(", ", artists)}" : "Álbum · Spotify";
+
+        return new Playlist
+        {
+            Id = $"sp:alb:{id}",
+            Title = name.Trim(),
+            Subtitle = subtitle,
+            Description = subtitle,
+            Category = "Spotify",
+            SourceId = "spotify",
+            Tracks = Array.Empty<Track>(),
+            AccentHex = PaletteAccents[hash % PaletteAccents.Length],
+            CoverStartHex = PaletteStarts[hash % PaletteStarts.Length],
+            CoverEndHex = PaletteEnds[hash % PaletteEnds.Length],
+            Monogram = MakeMonogram(name),
+            ArtworkUrl = TryGetPath(data, "coverArt", "sources", out var sources) && sources.ValueKind == JsonValueKind.Array
+                ? PickBestSourceUrl(sources)
+                : null
+        };
+    }
+
+    private static Playlist? ParsePathfinderPlaylistWrapper(JsonElement wrapper, bool preferDescription = false)
     {
         if (!wrapper.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             return null;
@@ -744,7 +836,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
             : null;
 
         var desc = data.TryGetProperty("description", out var dEl) && dEl.ValueKind == JsonValueKind.String
-            ? dEl.GetString()
+            ? WebUtility.HtmlDecode(HtmlTagRegex().Replace(dEl.GetString() ?? string.Empty, string.Empty)).Trim()
             : null;
 
         var thumb = ExtractPathfinderImages(data);
@@ -754,7 +846,9 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         {
             Id = $"sp:pl:{id}",
             Title = name.Trim(),
-            Subtitle = !string.IsNullOrWhiteSpace(owner) ? $"Spotify · {owner}" : "Spotify",
+            Subtitle = preferDescription && !string.IsNullOrWhiteSpace(desc)
+                ? desc
+                : (!string.IsNullOrWhiteSpace(owner) ? $"Spotify · {owner}" : "Spotify"),
             Description = string.IsNullOrWhiteSpace(desc) ? "Playlist da sua conta Spotify." : desc,
             Category = "Spotify",
             SourceId = "spotify",
@@ -787,7 +881,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         return list;
     }
 
-    private static Track? ParsePathfinderTrackObject(JsonElement el, string fallbackAlbum)
+    private static Track? ParsePathfinderTrackObject(JsonElement el, string fallbackAlbum, string? knownUri = null)
     {
         var name = el.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String
             ? nEl.GetString()
@@ -797,7 +891,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
 
         var uri = el.TryGetProperty("uri", out var uEl) && uEl.ValueKind == JsonValueKind.String
             ? uEl.GetString()
-            : null;
+            : knownUri;
         var spId = !string.IsNullOrWhiteSpace(uri)
             ? uri.Split(':').LastOrDefault()
             : null;
@@ -842,7 +936,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
             }
         }
 
-        long durMs = 210_000;
+        long durMs = 0; // unknown
         if (TryGetPath(el, "trackDuration", "totalMilliseconds", out var dm1) && dm1.ValueKind == JsonValueKind.Number)
             durMs = dm1.GetInt64();
         else if (TryGetPath(el, "duration", "totalMilliseconds", out var dm2) && dm2.ValueKind == JsonValueKind.Number)
@@ -913,7 +1007,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
                     var artist = string.IsNullOrWhiteSpace(subtitle) ? "Spotify" : subtitle.Replace('\u00A0', ' ').Trim();
                     var durMs = item.TryGetProperty("duration", out var dEl) && dEl.ValueKind == JsonValueKind.Number
                         ? dEl.GetInt64()
-                        : 210_000L;
+                        : 0L;
                     var uri = item.TryGetProperty("uri", out var uEl) ? uEl.GetString() : null;
                     var spTrackId = uri?.Split(':').LastOrDefault() ?? $"{id}_{idx++}";
                     var hash = Math.Abs(spTrackId.GetHashCode());
@@ -1062,6 +1156,9 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
 
     [GeneratedRegex(@"<script\s+id=""__NEXT_DATA__""[^>]*>(.*?)</script>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex NextDataRegex();
+
+    [GeneratedRegex("<[^>]+>", RegexOptions.CultureInvariant)]
+    private static partial Regex HtmlTagRegex();
 
     public void Dispose()
     {

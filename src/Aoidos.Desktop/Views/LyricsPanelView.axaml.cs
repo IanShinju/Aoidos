@@ -1,3 +1,4 @@
+using Aoidos.Desktop.Controls;
 using Aoidos.Desktop.ViewModels;
 using Avalonia;
 using Avalonia.Controls;
@@ -15,7 +16,7 @@ public partial class LyricsPanelView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
-        LyricsScrollViewer.AddHandler(PointerWheelChangedEvent, OnManualScroll, RoutingStrategies.Tunnel);
+        LyricsScrollViewer.AddHandler(PointerWheelChangedEvent, OnManualScroll, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -49,7 +50,7 @@ public partial class LyricsPanelView : UserControl
                 return;
 
             var targetY = Math.Max(0, pos.Value.Y - (LyricsScrollViewer.Viewport.Height * 0.34));
-            LyricsScrollViewer.Offset = new Vector(0, targetY);
+            SmoothScroll.To(LyricsScrollViewer, new Vector(0, targetY), smoothing: 140);
         }, DispatcherPriority.Background);
     }
 }

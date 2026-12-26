@@ -119,7 +119,8 @@ public sealed partial class LrcLibLyricsProvider : ILyricsProvider, IDisposable
                 ? durProp.GetDouble()
                 : targetDuration.TotalSeconds;
 
-            var score = Math.Abs(dur - targetDuration.TotalSeconds) + (hasSynced ? 0 : 1000);
+            var distance = targetDuration > TimeSpan.Zero ? Math.Abs(dur - targetDuration.TotalSeconds) : 0;
+            var score = distance + (hasSynced ? 0 : 1000);
             if (score < bestScore)
             {
                 bestScore = score;

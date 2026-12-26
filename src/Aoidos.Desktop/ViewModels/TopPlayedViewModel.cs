@@ -32,7 +32,12 @@ public sealed partial class TopPlayedViewModel : ViewModelBase
 
     public async Task LoadAsync()
     {
-        _rawTracks = await _client.GetMostPlayedAsync();
+        var latest = await _client.GetMostPlayedAsync();
+        var isSameRanking = latest.Select(t => (t.Id, t.PlayCount)).SequenceEqual(_rawTracks.Select(t => (t.Id, t.PlayCount)));
+        if (isSameRanking)
+            return;
+
+        _rawTracks = latest;
         var (currentId, isPlaying) = _getPlaybackState();
 
         Tracks.Clear();

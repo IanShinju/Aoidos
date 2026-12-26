@@ -84,6 +84,11 @@ public sealed class AdaptiveYtMusicClient : IYtMusicClient, IDisposable
     public Task<IReadOnlyList<HomeSection>> GetHomeFeedAsync(string? moodFilter = null, CancellationToken ct = default) =>
         Active.GetHomeFeedAsync(moodFilter, ct);
 
+    public bool HasMoreHomeSections => _liveClient.IsConnected && _liveClient.HasMoreHomeSections;
+
+    public Task<IReadOnlyList<HomeSection>> GetMoreHomeSectionsAsync(CancellationToken ct = default) =>
+        _liveClient.GetMoreHomeSectionsAsync(ct);
+
     public Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default) =>
         Active.GetUserPlaylistsAsync(ct);
 
@@ -104,6 +109,14 @@ public sealed class AdaptiveYtMusicClient : IYtMusicClient, IDisposable
 
     public Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default) =>
         Active.GetUpNextRadioAsync(seedTrack, ct);
+
+    /// <summary>Catalog songs only, without user uploads. Works signed out too.</summary>
+    public Task<IReadOnlyList<Track>> SearchSongsAsync(string query, CancellationToken ct = default) =>
+        _liveClient.SearchSongsAsync(query, ct);
+
+    /// <summary>A longer radio from the signed-in account; empty when signed out.</summary>
+    public Task<IReadOnlyList<Track>> GetRadioAsync(Track seedTrack, int maxTracks, CancellationToken ct = default) =>
+        _liveClient.GetRadioAsync(seedTrack, maxTracks, ct);
 
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default) =>
         Active.ToggleLikeAsync(trackId, ct);

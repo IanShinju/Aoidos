@@ -45,6 +45,7 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         _engine.PlaybackStateChanged += OnEnginePlaybackStateChanged;
         _engine.PositionChanged += OnEnginePositionChanged;
         _engine.StatusChanged += OnEngineStatusChanged;
+        _engine.SourceChanged += OnEngineSourceChanged;
         _queue.QueueChanged += OnQueueChanged;
 
         UpdateRamLabel();
@@ -77,8 +78,28 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _coverMonogram = "AO";
 
+    /// <summary>Where the sound really comes from; null while nothing is playing or the song is still loading.</summary>
     [ObservableProperty]
-    private string _qualityLabel = "Opus 256k";
+    [NotifyPropertyChangedFor(nameof(SourceLabel))]
+    [NotifyPropertyChangedFor(nameof(SourceTooltip))]
+    [NotifyPropertyChangedFor(nameof(HasSource))]
+    [NotifyPropertyChangedFor(nameof(IsFromYouTube))]
+    [NotifyPropertyChangedFor(nameof(IsFromAudius))]
+    [NotifyPropertyChangedFor(nameof(IsFromLocalFile))]
+    private PlaybackSource? _source;
+
+    public string SourceLabel => Source is null ? string.Empty : $"{Source.Name} · {Source.Quality}";
+    public bool HasSource => Source is not null;
+    public bool IsFromYouTube => Source?.SourceId == "youtube-music";
+    public bool IsFromAudius => Source?.SourceId == "audius";
+    public bool IsFromLocalFile => Source?.SourceId == "local";
+
+    public string? SourceTooltip => Source switch
+    {
+        null => null,
+        { VersionTitle: { } version } => $"Tocando do {Source.Name}\nVersão encontrada: {version}",
+        _ => $"Tocando de: {Source.Name}"
+    };
 
     [ObservableProperty]
     private bool _isPlaying;
@@ -252,7 +273,6 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
             CoverStartHex = track.CoverStartHex;
             CoverEndHex = track.CoverEndHex;
             CoverMonogram = track.Monogram;
-            QualityLabel = track.QualityLabel;
             IsLiked = track.IsLiked;
             var effectiveDuration = _engine.Duration > TimeSpan.Zero ? _engine.Duration : track.Duration;
             DurationSeconds = Math.Max(1, effectiveDuration.TotalSeconds);
@@ -315,6 +335,8 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         });
     }
 
+    private void OnEngineSourceChanged(PlaybackSource? source) => Dispatcher.UIThread.Post(() => Source = source);
+
     private void OnQueueChanged()
     {
         Dispatcher.UIThread.Post(() =>
@@ -352,6 +374,7 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
         _engine.PositionChanged -= OnEnginePositionChanged;
         _engine.StatusChanged -= OnEngineStatusChanged;
+        _engine.SourceChanged -= OnEngineSourceChanged;
         _queue.QueueChanged -= OnQueueChanged;
     }
 }

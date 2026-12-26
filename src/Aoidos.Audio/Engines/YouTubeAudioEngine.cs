@@ -34,6 +34,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     private EqualizerSettings _eqSettings = new();
     private WaveOutEvent? _waveOut;
     private System.Timers.Timer? _positionTimer;
+    private readonly ConcurrentDictionary<string, float> _gains = new();
     private bool _usingMock;
     private bool _manualStop;
     private bool _isPlaying;
@@ -59,6 +60,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     public bool IsPlaying => _usingMock ? _mockFallback.IsPlaying : _isPlaying;
     public double Volume => _volume;
     public bool IsMuted => _isMuted;
+    public PlaybackSource? Source { get; private set; }
 
     public TimeSpan Duration
     {
@@ -106,6 +108,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     public event Action<TimeSpan>? PositionChanged;
     public event Action? TrackEnded;
     public event Action<string?>? StatusChanged;
+    public event Action<PlaybackSource?>? SourceChanged;
 
     public void PreloadTracks(IEnumerable<Track> tracks)
     {
@@ -117,7 +120,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             if (IsOfflineMockTrack(track) || !string.IsNullOrEmpty(track.LocalFilePath) || !string.IsNullOrEmpty(track.DirectStreamUrl))
                 continue;
 
-            if (_resolver.TryGetCachedFile(track.Id) is not null)
+            if (FindCachedFile(track) is not null)
                 continue;
 
             _preloadQueue.Enqueue(track);
@@ -144,6 +147,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     {
         CancelAndStopCurrent();
         CurrentTrack = track;
+        SetSource(null);
 
         if (IsOfflineMockTrack(track))
         {
@@ -153,7 +157,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         }
 
         _usingMock = false;
-        StatusChanged?.Invoke(_resolver.TryGetCachedFile(track.Id) is not null ? "Local · Pronto" : null);
+        StatusChanged?.Invoke(FindCachedFile(track) is not null ? "Local · Pronto" : null);
         TrackChanged?.Invoke(track);
         PlaybackStateChanged?.Invoke(false);
         PositionChanged?.Invoke(TimeSpan.Zero);
@@ -163,6 +167,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     {
         CancelAndStopCurrent();
         CurrentTrack = track;
+        SetSource(null);
 
         if (IsOfflineMockTrack(track))
         {
@@ -182,7 +187,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             _isLoading = true;
         }
 
-        var isInstant = !string.IsNullOrEmpty(track.LocalFilePath) || _resolver.TryGetCachedFile(track.Id) is not null;
+        var isInstant = !string.IsNullOrEmpty(track.LocalFilePath) || FindCachedFile(track) is not null;
         if (!isInstant)
             StatusChanged?.Invoke("Carregando áudio...");
 
@@ -312,7 +317,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     {
         try
         {
-            var localFile = await ResolveAudioFileWithRedundancyAsync(track, msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
+            var (localFile, versionTitle) = await ResolveAudioFileWithRedundancyAsync(track, msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
             if (ct.IsCancellationRequested)
                 return;
 
@@ -321,7 +326,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             {
                 _resolver.InvalidateCache(track.Id);
                 _resolver.InvalidateFile(localFile);
-                localFile = await ResolveAudioFileWithRedundancyAsync(track, msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
+                (localFile, versionTitle) = await ResolveAudioFileWithRedundancyAsync(track, msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
                 reader = OpenAndVerifyReaderWithHeal(localFile, out failureDetail);
             }
 
@@ -339,13 +344,15 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                     if (!string.IsNullOrEmpty(alt.LocalFilePath) && File.Exists(alt.LocalFilePath))
                         altFile = alt.LocalFilePath;
                     else if (!string.IsNullOrEmpty(alt.DirectStreamUrl))
-                        altFile = await DownloadDirectStreamToCacheAsync(track.Id, alt.DirectStreamUrl, ct).ConfigureAwait(false);
+                        altFile = await DownloadDirectStreamToCacheAsync(track, alt.DirectStreamUrl, ct).ConfigureAwait(false);
 
                     if (!string.IsNullOrEmpty(altFile))
                     {
                         reader = OpenAndVerifyReaderWithHeal(altFile, out failureDetail);
                         if (reader is null)
                             _resolver.InvalidateFile(altFile);
+                        else
+                            (localFile, versionTitle) = (altFile, alt.VersionTitle);
                     }
                 }
             }
@@ -365,10 +372,11 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 return;
             }
 
+            var gain = GetNormalizationGain(localFile);
             EqualizerSampleProvider eqProvider;
             lock (_sync)
             {
-                eqProvider = new EqualizerSampleProvider(reader.ToSampleProvider(), _eqSettings);
+                eqProvider = new EqualizerSampleProvider(reader.ToSampleProvider(), _eqSettings, gain);
             }
 
             var waveOut = new WaveOutEvent { DesiredLatency = 140 };
@@ -399,6 +407,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
             StatusChanged?.Invoke(null);
             TrackChanged?.Invoke(track);
+            SetSource(new PlaybackSource(SourceOf(localFile), AudioFile.DescribeQuality(localFile, reader.TotalTime), versionTitle));
             PlaybackStateChanged?.Invoke(true);
         }
         catch (OperationCanceledException)
@@ -412,20 +421,47 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         }
     }
 
-    private async Task<string> ResolveAudioFileWithRedundancyAsync(Track track, Action<string>? onStatus, CancellationToken ct)
+    /// <param name="VersionTitle">What was found when the song had to be looked up in another service.</param>
+    private sealed record ResolvedAudio(string FilePath, string? VersionTitle = null);
+
+    /// <summary>
+    /// A song from another service may have been saved from Audius (always MP3) while YouTube was failing.
+    /// That was a stand-in, so it is not taken as the song's own file and YouTube gets another chance.
+    /// </summary>
+    private string? FindCachedFile(Track track)
+    {
+        var file = _resolver.TryGetCachedFile(track.Id);
+        return file is not null && SourceOf(file) == AudiusId && track.SourceId != AudiusId ? null : file;
+    }
+
+    private const string AudiusId = "audius";
+
+    private string SourceOf(string filePath) =>
+        !_resolver.IsInCacheDirectory(filePath) ? "local"
+        : Path.GetExtension(filePath).Equals(".mp3", StringComparison.OrdinalIgnoreCase) ? AudiusId
+        : "youtube-music";
+
+    private void SetSource(PlaybackSource? source)
+    {
+        Source = source;
+        SourceChanged?.Invoke(source);
+    }
+
+    private float GetNormalizationGain(string filePath) => _gains.GetOrAdd(filePath, LoudnessMeter.MeasureGain);
+
+    private async Task<ResolvedAudio> ResolveAudioFileWithRedundancyAsync(Track track, Action<string>? onStatus, CancellationToken ct)
     {
         // Layer 1: Direct local offline file (0ms, zero network)
         if (!string.IsNullOrEmpty(track.LocalFilePath) && File.Exists(track.LocalFilePath))
-            return track.LocalFilePath;
-
+            return new ResolvedAudio(track.LocalFilePath);
         // Layer 2: Persistent local audio cache (0ms, zero network)
-        var cached = _resolver.TryGetCachedFile(track.Id);
+        var cached = FindCachedFile(track);
         if (cached is not null)
-            return cached;
+            return new ResolvedAudio(cached);
 
         // Direct HTTP stream (e.g. Audius track)
         if (!string.IsNullOrEmpty(track.DirectStreamUrl))
-            return await DownloadDirectStreamToCacheAsync(track.Id, track.DirectStreamUrl, ct).ConfigureAwait(false);
+            return new ResolvedAudio(await DownloadDirectStreamToCacheAsync(track, track.DirectStreamUrl, ct).ConfigureAwait(false));
 
         var isNativeYouTube = track.SourceId == "youtube-music" && !track.Id.StartsWith("sp:", StringComparison.OrdinalIgnoreCase);
 
@@ -434,7 +470,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         {
             if (isNativeYouTube)
             {
-                return await _resolver.GetOrDownloadAsync(track.Id, onStatus, ct).ConfigureAwait(false);
+                return new ResolvedAudio(await _resolver.GetOrDownloadAsync(track.Id, onStatus, ct).ConfigureAwait(false));
             }
 
             // Spotify / Custom imported track: check Local library match or YouTube Music match first
@@ -443,24 +479,20 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 onStatus?.Invoke("Buscando fonte de áudio...");
                 var match = await _fallbackResolver(track, false, ct).ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(match.LocalFilePath) && File.Exists(match.LocalFilePath))
-                    return match.LocalFilePath;
+                    return new ResolvedAudio(match.LocalFilePath);
 
                 if (!string.IsNullOrEmpty(match.ResolvedYouTubeVideoId))
                 {
-                    var ytCached = _resolver.TryGetCachedFile(match.ResolvedYouTubeVideoId);
-                    if (ytCached is not null)
-                        return ytCached;
-
-                    return await _resolver.GetOrDownloadAsync(match.ResolvedYouTubeVideoId, onStatus, ct).ConfigureAwait(false);
+                    var file = await _resolver.GetOrDownloadAsync(match.ResolvedYouTubeVideoId, onStatus, ct).ConfigureAwait(false);
+                    return new ResolvedAudio(file, match.VersionTitle);
                 }
 
                 if (!string.IsNullOrEmpty(match.DirectStreamUrl))
-                    return await DownloadDirectStreamToCacheAsync(track.Id, match.DirectStreamUrl, ct).ConfigureAwait(false);
+                    return new ResolvedAudio(await DownloadDirectStreamToCacheAsync(track, match.DirectStreamUrl, ct).ConfigureAwait(false), match.VersionTitle);
             }
 
             // Direct yt-dlp search fallback (works even without YT login!)
-            var searchQuery = $"{track.Artist} - {track.Title} audio".Trim();
-            return await _resolver.GetOrDownloadByQueryAsync(track.Id, searchQuery, onStatus, ct).ConfigureAwait(false);
+            return new ResolvedAudio(await _resolver.GetOrDownloadByQueryAsync(track, onStatus, ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException)
         {
@@ -472,23 +504,24 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             onStatus?.Invoke("Tentando fonte alternativa...");
             var alt = await _fallbackResolver(track, true, ct).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(alt.LocalFilePath) && File.Exists(alt.LocalFilePath))
-                return alt.LocalFilePath;
+                return new ResolvedAudio(alt.LocalFilePath);
 
             if (!string.IsNullOrEmpty(alt.DirectStreamUrl))
-                return await DownloadDirectStreamToCacheAsync(track.Id, alt.DirectStreamUrl, ct).ConfigureAwait(false);
+                return new ResolvedAudio(await DownloadDirectStreamToCacheAsync(track, alt.DirectStreamUrl, ct).ConfigureAwait(false), alt.VersionTitle);
 
             throw;
         }
     }
 
-    private async Task<string> DownloadDirectStreamToCacheAsync(string trackId, string url, CancellationToken ct)
+    private async Task<string> DownloadDirectStreamToCacheAsync(Track track, string url, CancellationToken ct)
     {
-        var cached = _resolver.TryGetCachedFile(trackId);
-        if (cached is not null)
+        // A stand-in gets its own name, so it never takes the place of the real song in the cache
+        var cacheKey = track.SourceId == AudiusId ? track.Id : $"standin-{track.Id}";
+        if (_resolver.TryGetCachedFile(cacheKey) is { } cached)
             return cached;
 
         StatusChanged?.Invoke("Baixando faixa livre...");
-        var safeId = YtDlpStreamResolver.SanitizeCacheKey(trackId);
+        var safeId = YtDlpStreamResolver.SanitizeCacheKey(cacheKey);
         var dest = Path.Combine(_resolver.CacheDirectory, $"{safeId}.mp3");
         var part = dest + ".part";
 
@@ -527,7 +560,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         MediaFoundationReader? reader = null;
         try
         {
-            reader = new MediaFoundationReader(filePath);
+            reader = AudioFile.Open(filePath);
             var probe = new byte[4096];
             var read = reader.Read(probe, 0, probe.Length);
             if (read <= 0)
@@ -565,10 +598,10 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 if (!_preloadQueue.TryDequeue(out var track))
                     continue;
 
-                if (_resolver.TryGetCachedFile(track.Id) is not null)
+                if (FindCachedFile(track) is not null)
                     continue;
 
-                var file = await ResolveAudioFileWithRedundancyAsync(track, onStatus: null, ct).ConfigureAwait(false);
+                var (file, _) = await ResolveAudioFileWithRedundancyAsync(track, onStatus: null, ct).ConfigureAwait(false);
 
                 // Validate cached file silently so only playable tracks stay in cache
                 using var check = OpenAndVerifyReaderWithHeal(file, out _);
@@ -576,6 +609,10 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 {
                     _resolver.InvalidateCache(track.Id);
                     _resolver.InvalidateFile(file);
+                }
+                else if (check is not null)
+                {
+                    GetNormalizationGain(file); // ready before the song starts
                 }
             }
             catch (OperationCanceledException)

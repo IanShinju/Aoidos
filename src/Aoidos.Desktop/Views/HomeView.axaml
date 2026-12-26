@@ -5,406 +5,361 @@
              x:Class="Aoidos.Desktop.Views.HomeView"
              x:DataType="vm:HomeViewModel">
 
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled"
-                VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="32" Margin="28,22,28,44">
+  <UserControl.Resources>
+    <!-- Shared section header: title + where it came from -->
+    <DataTemplate x:Key="SectionHeader" x:DataType="vm:HomeSectionViewModel">
+      <StackPanel Spacing="2">
+        <TextBlock Text="{Binding Title}"
+                   FontSize="17.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushTextPrimary}"
+                   TextTrimming="CharacterEllipsis" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+          <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+          <TextBlock Text="{Binding Subtitle}"
+                     FontSize="12.5"
+                     Foreground="{DynamicResource BrushTextMuted}" />
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <ScrollViewer x:Name="PageScroll"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto"
+                Offset="{Binding ScrollOffset, Mode=TwoWay}">
+    <StackPanel Margin="28,22,28,12">
 
       <!-- Clean Greeting (no mood pill clutter) -->
       <TextBlock Text="{Binding GreetingText}"
                  FontSize="26"
                  FontWeight="SemiBold"
                  Foreground="{DynamicResource BrushTextPrimary}"
-                 LetterSpacing="-0.4" />
+                 LetterSpacing="-0.4"
+                 Margin="0,0,0,32" />
 
-      <!-- Section 1: Ouvir Novamente (Quick Picks 2-Column Frameless Grid) -->
-      <StackPanel Spacing="12">
-        <StackPanel Spacing="2">
-          <TextBlock Text="Ouvir novamente"
-                     FontSize="17.5"
-                     FontWeight="SemiBold"
-                     Foreground="{DynamicResource BrushTextPrimary}" />
-          <TextBlock Text="{Binding QuickPicksSubtitle}"
-                     FontSize="12.5"
-                     Foreground="{DynamicResource BrushTextMuted}" />
-        </StackPanel>
+      <TextBlock Text="Nada por aqui ainda. Conecte o YouTube Music ou o Spotify, ou verifique sua internet."
+                 FontSize="13.5"
+                 Foreground="{DynamicResource BrushTextMuted}"
+                 TextWrapping="Wrap"
+                 IsVisible="{Binding IsEmpty}" />
 
-        <ItemsControl ItemsSource="{Binding QuickPicks}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <UniformGrid Columns="2" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:TrackRowViewModel">
-              <Button Classes="quick-pick-card"
-                      Command="{Binding PlayCommand}"
-                      Margin="0,0,12,4">
-                <Grid ColumnDefinitions="54,*,22,30,40">
-                  <Grid Grid.Column="0" Width="44" Height="44" HorizontalAlignment="Left">
-                    <controls:CoverArtControl Width="44"
-                                              Height="44"
-                                              ImageUrl="{Binding ArtworkUrl}"
-                                              StartHex="{Binding StartHex}"
-                                              EndHex="{Binding EndHex}"
-                                              Monogram="{Binding Monogram}"
-                                              MonogramFontSize="13"
-                                              ArtCornerRadius="3" />
-                    <Border Classes="hover-play-scrim"
-                            CornerRadius="3"
-                            Background="#A80C0E11">
-                      <PathIcon Data="{StaticResource IconPlay}"
-                                Width="14"
-                                Height="14"
-                                Foreground="{DynamicResource BrushAccent}"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-                    </Border>
-                  </Grid>
+      <!-- Only the sections and covers near the viewport exist in memory -->
+      <ItemsControl ItemsSource="{Binding Sections}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:HomeSectionViewModel">
+            <controls:LazySection Item="{Binding}" EstimatedHeight="{Binding EstimatedHeight}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+        <ItemsControl.DataTemplates>
 
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="{Binding Title}"
-                               FontSize="13.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource BrushTextPrimary}"
-                               TextTrimming="CharacterEllipsis"
-                               IsVisible="{Binding !IsCurrentTrack}" />
-                    <TextBlock Text="{Binding Title}"
-                               FontSize="13.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource BrushAccent}"
-                               TextTrimming="CharacterEllipsis"
-                               IsVisible="{Binding IsCurrentTrack}" />
-                    <TextBlock Text="{Binding ArtistAlbum}"
-                               FontSize="12"
-                               Foreground="{DynamicResource BrushTextSecondary}"
-                               TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
+          <!-- Two-column song grid ("Ouvir novamente") -->
+          <DataTemplate DataType="vm:HomeTrackGridViewModel">
+            <StackPanel Spacing="12" Margin="0,0,0,32">
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SectionHeader}" />
+              <ItemsControl ItemsSource="{Binding TrackRows}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="2" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TrackRowViewModel">
+                    <Button Classes="quick-pick-card"
+                            Command="{Binding PlayCommand}"
+                            Margin="0,0,12,4">
+                      <Grid ColumnDefinitions="54,*,22,30,40">
+                        <Grid Grid.Column="0" Width="44" Height="44" HorizontalAlignment="Left">
+                          <controls:CoverArtControl Width="44"
+                                                    Height="44"
+                                                    ImageUrl="{Binding ArtworkUrl}"
+                                                    StartHex="{Binding StartHex}"
+                                                    EndHex="{Binding EndHex}"
+                                                    Monogram="{Binding Monogram}"
+                                                    MonogramFontSize="13"
+                                                    ArtCornerRadius="3" />
+                          <Border Classes="hover-play-scrim"
+                                  CornerRadius="3"
+                                  Background="#A80C0E11">
+                            <PathIcon Data="{StaticResource IconPlay}"
+                                      Width="14"
+                                      Height="14"
+                                      Foreground="{DynamicResource BrushAccent}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
+                          </Border>
+                        </Grid>
 
-                  <Panel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
-                    <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
-                    <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
-                    <PathIcon Data="{StaticResource IconSourceLocal}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
-                    <PathIcon Data="{StaticResource IconSourceAudius}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceAudius}" Opacity="0.78" IsVisible="{Binding IsAudiusSource}" />
-                  </Panel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                          <TextBlock Text="{Binding Title}"
+                                     FontSize="13.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource BrushTextPrimary}"
+                                     TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding !IsCurrentTrack}" />
+                          <TextBlock Text="{Binding Title}"
+                                     FontSize="13.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource BrushAccent}"
+                                     TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding IsCurrentTrack}" />
+                          <TextBlock Text="{Binding ArtistAlbum}"
+                                     FontSize="12"
+                                     Foreground="{DynamicResource BrushTextSecondary}"
+                                     TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
 
-                  <Button Grid.Column="3"
-                          Classes="icon-btn"
-                          Width="28"
-                          Height="28"
-                          Command="{Binding ToggleLikeCommand}">
-                    <Panel>
-                      <PathIcon Data="{StaticResource IconSparkOutline}"
-                                Width="14"
-                                Height="14"
-                                Foreground="{DynamicResource BrushTextMuted}"
-                                IsVisible="{Binding !IsLiked}" />
-                      <PathIcon Data="{StaticResource IconSparkFilled}"
-                                Width="14"
-                                Height="14"
-                                Foreground="{DynamicResource BrushLikeActive}"
-                                IsVisible="{Binding IsLiked}" />
-                    </Panel>
-                  </Button>
+                        <Panel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                          <PathIcon Data="{StaticResource IconSourceSpotify}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                          <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                          <PathIcon Data="{StaticResource IconSourceLocal}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                          <PathIcon Data="{StaticResource IconSourceAudius}" Width="11.5" Height="11.5" Foreground="{DynamicResource BrushSourceAudius}" Opacity="0.78" IsVisible="{Binding IsAudiusSource}" />
+                        </Panel>
 
-                  <TextBlock Grid.Column="4"
-                             Text="{Binding DurationFormatted}"
-                             FontSize="11.5"
-                             Foreground="{DynamicResource BrushTextMuted}"
-                             HorizontalAlignment="Right"
-                             VerticalAlignment="Center" />
-                </Grid>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </StackPanel>
-
-      <!-- Section 2: Playlists Recomendadas -->
-      <StackPanel Spacing="14">
-        <StackPanel Spacing="2">
-          <TextBlock Text="Playlists recomendadas"
-                     FontSize="17.5"
-                     FontWeight="SemiBold"
-                     Foreground="{DynamicResource BrushTextPrimary}" />
-          <TextBlock Text="Curadoria alinhada ao seu gosto no YouTube Music"
-                     FontSize="12.5"
-                     Foreground="{DynamicResource BrushTextMuted}" />
-        </StackPanel>
-
-        <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                      VerticalScrollBarVisibility="Disabled"
-                      Padding="0,2,0,8">
-          <ItemsControl ItemsSource="{Binding RecommendedPlaylists}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="18" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:PlaylistCardViewModel">
-                <Button Classes="playlist-card" Command="{Binding OpenCommand}">
-                  <StackPanel Spacing="9">
-                    <Grid Classes="cover-wrapper" Width="156" Height="156">
-                      <controls:CoverArtControl Width="156"
-                                                Height="156"
-                                                ImageUrl="{Binding ArtworkUrl}"
-                                                StartHex="{Binding StartHex}"
-                                                EndHex="{Binding EndHex}"
-                                                Monogram="{Binding Monogram}"
-                                                IsLikedCollection="{Binding IsLikedCollection}"
-                                                MonogramFontSize="30"
-                                                ArtCornerRadius="4" />
-
-                      <Border Classes="play-fab"
-                              Width="36"
-                              Height="36"
-                              CornerRadius="4"
-                              Background="{DynamicResource BrushAccent}"
-                              HorizontalAlignment="Right"
-                              VerticalAlignment="Bottom"
-                              Margin="0,0,8,8">
-                        <Button Width="36"
-                                Height="36"
-                                CornerRadius="4"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Padding="0"
-                                Cursor="Hand"
-                                Command="{Binding PlayCommand}"
-                                HorizontalContentAlignment="Center"
-                                VerticalContentAlignment="Center">
-                          <PathIcon Data="{StaticResource IconPlay}"
-                                    Width="14"
-                                    Height="14"
-                                    Margin="2,0,0,0"
-                                    Foreground="{DynamicResource BrushOnAccent}" />
+                        <Button Grid.Column="3"
+                                Classes="icon-btn"
+                                Width="28"
+                                Height="28"
+                                Command="{Binding ToggleLikeCommand}">
+                          <Panel>
+                            <PathIcon Data="{StaticResource IconSparkOutline}"
+                                      Width="14"
+                                      Height="14"
+                                      Foreground="{DynamicResource BrushTextMuted}"
+                                      IsVisible="{Binding !IsLiked}" />
+                            <PathIcon Data="{StaticResource IconSparkFilled}"
+                                      Width="14"
+                                      Height="14"
+                                      Foreground="{DynamicResource BrushLikeActive}"
+                                      IsVisible="{Binding IsLiked}" />
+                          </Panel>
                         </Button>
-                      </Border>
-                    </Grid>
 
-                    <StackPanel Spacing="2">
-                      <TextBlock Text="{Binding Title}"
-                                 FontSize="13.5"
-                                 FontWeight="SemiBold"
-                                 Foreground="{DynamicResource BrushTextPrimary}"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding Subtitle}"
-                                 FontSize="12"
-                                 Foreground="{DynamicResource BrushTextMuted}"
-                                 TextWrapping="Wrap"
-                                 MaxLines="2"
-                                 TextTrimming="CharacterEllipsis"
-                                 Height="34" />
-                    </StackPanel>
-                  </StackPanel>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-      </StackPanel>
+                        <TextBlock Grid.Column="4"
+                                   Text="{Binding DurationFormatted}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
 
-      <!-- Section 3: Mais Ouvidas -->
-      <StackPanel Spacing="10">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Grid.Column="0" Spacing="2">
-            <TextBlock Text="Mais ouvidas"
-                       FontSize="17.5"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource BrushTextPrimary}" />
-            <TextBlock Text="As faixas que mais tocaram na sua conta"
-                       FontSize="12.5"
-                       Foreground="{DynamicResource BrushTextMuted}" />
-          </StackPanel>
-          <Button Grid.Column="1"
-                  Classes="text-link"
-                  Content="Ver tudo →"
-                  Command="{Binding OpenTopPlayedCommand}"
-                  VerticalAlignment="Center" />
-        </Grid>
+          <!-- Ranked song list ("Mais ouvidas") -->
+          <DataTemplate DataType="vm:HomeRankedListViewModel">
+            <StackPanel Spacing="10" Margin="0,0,0,32">
+              <Grid ColumnDefinitions="*,Auto">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SectionHeader}" />
+                <Button Grid.Column="1"
+                        Classes="text-link"
+                        Content="Ver tudo →"
+                        Command="{Binding OpenAllCommand}"
+                        VerticalAlignment="Center" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding TrackRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TrackRowViewModel">
+                    <Button Classes="track-row" Command="{Binding PlayCommand}">
+                      <Grid ColumnDefinitions="32,48,*,24,78,34,46">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding RankLabel}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding !IsCurrentTrack}" />
+                        <PathIcon Grid.Column="0"
+                                  Data="{StaticResource IconPlay}"
+                                  Width="12"
+                                  Height="12"
+                                  Foreground="{DynamicResource BrushAccent}"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  IsVisible="{Binding IsCurrentTrack}" />
 
-        <ItemsControl ItemsSource="{Binding MostPlayed}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:TrackRowViewModel">
-              <Button Classes="track-row" Command="{Binding PlayCommand}">
-                <Grid ColumnDefinitions="32,48,*,24,78,34,46">
-                  <TextBlock Grid.Column="0"
-                             Text="{Binding RankLabel}"
-                             FontSize="12"
-                             FontWeight="SemiBold"
-                             Foreground="{DynamicResource BrushTextMuted}"
-                             HorizontalAlignment="Center"
-                             VerticalAlignment="Center"
-                             IsVisible="{Binding !IsCurrentTrack}" />
-                  <PathIcon Grid.Column="0"
-                            Data="{StaticResource IconPlay}"
-                            Width="12"
-                            Height="12"
-                            Foreground="{DynamicResource BrushAccent}"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            IsVisible="{Binding IsCurrentTrack}" />
+                        <controls:CoverArtControl Grid.Column="1"
+                                                  Width="36"
+                                                  Height="36"
+                                                  HorizontalAlignment="Left"
+                                                  ImageUrl="{Binding ArtworkUrl}"
+                                                  StartHex="{Binding StartHex}"
+                                                  EndHex="{Binding EndHex}"
+                                                  Monogram="{Binding Monogram}"
+                                                  MonogramFontSize="12"
+                                                  ArtCornerRadius="3" />
 
-                  <controls:CoverArtControl Grid.Column="1"
-                                            Width="36"
-                                            Height="36"
-                                            HorizontalAlignment="Left"
-                                            ImageUrl="{Binding ArtworkUrl}"
-                                            StartHex="{Binding StartHex}"
-                                            EndHex="{Binding EndHex}"
-                                            Monogram="{Binding Monogram}"
-                                            MonogramFontSize="12"
-                                            ArtCornerRadius="3" />
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                          <TextBlock Text="{Binding Title}"
+                                     FontSize="13.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource BrushTextPrimary}"
+                                     TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding !IsCurrentTrack}" />
+                          <TextBlock Text="{Binding Title}"
+                                     FontSize="13.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource BrushAccent}"
+                                     TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding IsCurrentTrack}" />
+                          <TextBlock Text="{Binding Artist}"
+                                     FontSize="12"
+                                     Foreground="{DynamicResource BrushTextSecondary}"
+                                     TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
 
-                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="{Binding Title}"
-                               FontSize="13.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource BrushTextPrimary}"
-                               TextTrimming="CharacterEllipsis"
-                               IsVisible="{Binding !IsCurrentTrack}" />
-                    <TextBlock Text="{Binding Title}"
-                               FontSize="13.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource BrushAccent}"
-                               TextTrimming="CharacterEllipsis"
-                               IsVisible="{Binding IsCurrentTrack}" />
-                    <TextBlock Text="{Binding Artist}"
-                               FontSize="12"
-                               Foreground="{DynamicResource BrushTextSecondary}"
-                               TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
+                        <Panel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
+                          <PathIcon Data="{StaticResource IconSourceSpotify}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
+                          <PathIcon Data="{StaticResource IconSourceYouTube}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
+                          <PathIcon Data="{StaticResource IconSourceLocal}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
+                          <PathIcon Data="{StaticResource IconSourceAudius}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceAudius}" Opacity="0.78" IsVisible="{Binding IsAudiusSource}" />
+                        </Panel>
 
-                  <Panel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip.Tip="{Binding SourceTooltip}">
-                    <PathIcon Data="{StaticResource IconSourceSpotify}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceSpotify}" Opacity="0.88" IsVisible="{Binding IsSpotifySource}" />
-                    <PathIcon Data="{StaticResource IconSourceYouTube}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceYouTube}" Opacity="0.72" IsVisible="{Binding IsYouTubeSource}" />
-                    <PathIcon Data="{StaticResource IconSourceLocal}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceLocal}" Opacity="0.78" IsVisible="{Binding IsLocalSource}" />
-                    <PathIcon Data="{StaticResource IconSourceAudius}" Width="12" Height="12" Foreground="{DynamicResource BrushSourceAudius}" Opacity="0.78" IsVisible="{Binding IsAudiusSource}" />
-                  </Panel>
+                        <TextBlock Grid.Column="4"
+                                   Text="{Binding PlayCountLabel}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center" />
 
-                  <TextBlock Grid.Column="4"
-                             Text="{Binding PlayCountLabel}"
-                             FontSize="11.5"
-                             Foreground="{DynamicResource BrushTextMuted}"
-                             HorizontalAlignment="Right"
-                             VerticalAlignment="Center" />
-
-                  <Button Grid.Column="5"
-                          Classes="icon-btn"
-                          Width="30"
-                          Height="30"
-                          Command="{Binding ToggleLikeCommand}">
-                    <Panel>
-                      <PathIcon Data="{StaticResource IconSparkOutline}"
-                                Width="14"
-                                Height="14"
-                                Foreground="{DynamicResource BrushTextMuted}"
-                                IsVisible="{Binding !IsLiked}" />
-                      <PathIcon Data="{StaticResource IconSparkFilled}"
-                                Width="14"
-                                Height="14"
-                                Foreground="{DynamicResource BrushLikeActive}"
-                                IsVisible="{Binding IsLiked}" />
-                    </Panel>
-                  </Button>
-
-                  <TextBlock Grid.Column="6"
-                             Text="{Binding DurationFormatted}"
-                             FontSize="11.5"
-                             Foreground="{DynamicResource BrushTextMuted}"
-                             HorizontalAlignment="Right"
-                             VerticalAlignment="Center" />
-                </Grid>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </StackPanel>
-
-      <!-- Section 4: Mixes para você -->
-      <StackPanel Spacing="14">
-        <StackPanel Spacing="2">
-          <TextBlock Text="Mixes para você"
-                     FontSize="17.5"
-                     FontWeight="SemiBold"
-                     Foreground="{DynamicResource BrushTextPrimary}" />
-          <TextBlock Text="Combinações contínuas para cada momento do dia"
-                     FontSize="12.5"
-                     Foreground="{DynamicResource BrushTextMuted}" />
-        </StackPanel>
-
-        <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                      VerticalScrollBarVisibility="Disabled"
-                      Padding="0,2,0,8">
-          <ItemsControl ItemsSource="{Binding PersonalMixes}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="18" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:PlaylistCardViewModel">
-                <Button Classes="playlist-card" Width="168" Command="{Binding OpenCommand}">
-                  <StackPanel Spacing="9">
-                    <Grid Classes="cover-wrapper" Width="168" Height="156">
-                      <controls:CoverArtControl Width="168"
-                                                Height="156"
-                                                ImageUrl="{Binding ArtworkUrl}"
-                                                StartHex="{Binding StartHex}"
-                                                EndHex="{Binding EndHex}"
-                                                Monogram="{Binding Monogram}"
-                                                MonogramFontSize="30"
-                                                ArtCornerRadius="4" />
-
-                      <Border Classes="play-fab"
-                              Width="36"
-                              Height="36"
-                              CornerRadius="4"
-                              Background="{DynamicResource BrushAccent}"
-                              HorizontalAlignment="Right"
-                              VerticalAlignment="Bottom"
-                              Margin="0,0,8,8">
-                        <Button Width="36"
-                                Height="36"
-                                CornerRadius="4"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Padding="0"
-                                Cursor="Hand"
-                                Command="{Binding PlayCommand}"
-                                HorizontalContentAlignment="Center"
-                                VerticalContentAlignment="Center">
-                          <PathIcon Data="{StaticResource IconPlay}"
-                                    Width="14"
-                                    Height="14"
-                                    Margin="2,0,0,0"
-                                    Foreground="{DynamicResource BrushOnAccent}" />
+                        <Button Grid.Column="5"
+                                Classes="icon-btn"
+                                Width="30"
+                                Height="30"
+                                Command="{Binding ToggleLikeCommand}">
+                          <Panel>
+                            <PathIcon Data="{StaticResource IconSparkOutline}"
+                                      Width="14"
+                                      Height="14"
+                                      Foreground="{DynamicResource BrushTextMuted}"
+                                      IsVisible="{Binding !IsLiked}" />
+                            <PathIcon Data="{StaticResource IconSparkFilled}"
+                                      Width="14"
+                                      Height="14"
+                                      Foreground="{DynamicResource BrushLikeActive}"
+                                      IsVisible="{Binding IsLiked}" />
+                          </Panel>
                         </Button>
-                      </Border>
-                    </Grid>
 
-                    <StackPanel Spacing="2">
-                      <TextBlock Text="{Binding Title}"
-                                 FontSize="13.5"
-                                 FontWeight="SemiBold"
-                                 Foreground="{DynamicResource BrushTextPrimary}"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding Subtitle}"
-                                 FontSize="12"
-                                 Foreground="{DynamicResource BrushTextMuted}"
-                                 TextWrapping="Wrap"
-                                 MaxLines="2"
-                                 TextTrimming="CharacterEllipsis"
-                                 Height="34" />
-                    </StackPanel>
-                  </StackPanel>
+                        <TextBlock Grid.Column="6"
+                                   Text="{Binding DurationFormatted}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+
+          <!-- Horizontal cards: playlists, albums and songs -->
+          <DataTemplate DataType="vm:HomeCarouselViewModel">
+            <StackPanel Spacing="14" Margin="0,0,0,32">
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SectionHeader}" />
+              <Panel Classes="carousel">
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden"
+                              VerticalScrollBarVisibility="Disabled"
+                              Offset="{Binding ScrollOffset, Mode=TwoWay}">
+                  <ItemsControl ItemsSource="{Binding Cards}" Margin="0,2,0,8">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:HomeCardViewModel">
+                        <controls:LazySection Item="{Binding}" EstimatedWidth="174" EstimatedHeight="220" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                    <ItemsControl.DataTemplates>
+                      <DataTemplate DataType="vm:HomeCardViewModel">
+                        <Button Classes="playlist-card" Margin="0,0,18,0" Command="{Binding OpenCommand}">
+                          <StackPanel Spacing="9">
+                            <Grid Classes="cover-wrapper" Width="156" Height="156">
+                              <controls:CoverArtControl Width="156"
+                                                        Height="156"
+                                                        ImageUrl="{Binding ArtworkUrl}"
+                                                        StartHex="{Binding StartHex}"
+                                                        EndHex="{Binding EndHex}"
+                                                        Monogram="{Binding Monogram}"
+                                                        IsLikedCollection="{Binding IsLikedCollection}"
+                                                        MonogramFontSize="30"
+                                                        ArtCornerRadius="4" />
+
+                              <Border Classes="play-fab"
+                                      Width="36"
+                                      Height="36"
+                                      CornerRadius="4"
+                                      Background="{DynamicResource BrushAccent}"
+                                      HorizontalAlignment="Right"
+                                      VerticalAlignment="Bottom"
+                                      Margin="0,0,8,8">
+                                <Button Width="36"
+                                        Height="36"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Padding="0"
+                                        Cursor="Hand"
+                                        Command="{Binding PlayCommand}"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center">
+                                  <PathIcon Data="{StaticResource IconPlay}"
+                                            Width="14"
+                                            Height="14"
+                                            Margin="2,0,0,0"
+                                            Foreground="{DynamicResource BrushOnAccent}" />
+                                </Button>
+                              </Border>
+                            </Grid>
+
+                            <StackPanel Spacing="2">
+                              <TextBlock Text="{Binding Title}"
+                                         FontSize="13.5"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource BrushTextPrimary}"
+                                         TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Subtitle}"
+                                         FontSize="12"
+                                         Foreground="{DynamicResource BrushTextMuted}"
+                                         TextWrapping="Wrap"
+                                         MaxLines="2"
+                                         TextTrimming="CharacterEllipsis"
+                                         Height="34" />
+                            </StackPanel>
+                          </StackPanel>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.DataTemplates>
+                  </ItemsControl>
+                </ScrollViewer>
+                <Button Classes="carousel-arrow left" HorizontalAlignment="Left" Click="OnCarouselArrowClick">
+                  <PathIcon Data="{StaticResource IconBack}" Width="12" Height="12" />
                 </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-      </StackPanel>
+                <Button Classes="carousel-arrow right" HorizontalAlignment="Right" Click="OnCarouselArrowClick">
+                  <PathIcon Data="{StaticResource IconForward}" Width="12" Height="12" />
+                </Button>
+              </Panel>
+            </StackPanel>
+          </DataTemplate>
 
+        </ItemsControl.DataTemplates>
+      </ItemsControl>
+
+      <TextBlock Text="Carregando mais recomendações..."
+                 FontSize="12.5"
+                 Foreground="{DynamicResource BrushTextMuted}"
+                 HorizontalAlignment="Center"
+                 Margin="0,0,0,20"
+                 IsVisible="{Binding IsLoadingMore}" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Aoidos.Desktop.Controls"
         xmlns:vm="using:Aoidos.Desktop.ViewModels"
         xmlns:views="using:Aoidos.Desktop.Views"
         xmlns:conv="using:Aoidos.Desktop.Converters"
@@ -182,11 +183,17 @@
           <Border Height="260"
                   VerticalAlignment="Top"
                   IsHitTestVisible="False"
-                  Background="{Binding DynamicAmbientHex, Converter={x:Static conv:HexToAmbientBrushConverter.Instance}}" />
+                  Background="{Binding DynamicAmbientHex, Converter={x:Static conv:HexToAmbientBrushConverter.Instance}}">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.6" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
 
           <TransitioningContentControl Content="{Binding CurrentViewModel}">
             <TransitioningContentControl.PageTransition>
-              <CrossFade Duration="0:0:0.18" />
+              <controls:PageFadeTransition />
             </TransitioningContentControl.PageTransition>
           </TransitioningContentControl>
 
@@ -223,7 +230,8 @@
     </Grid>
 
     <!-- Inline Modal Overlay 1: Multi-Source Hub & Preferences -->
-    <Grid Background="#B806080B"
+    <Grid Classes="modal"
+          Background="#B806080B"
           IsVisible="{Binding IsConnectModalOpen}">
       <Border Width="484"
               MaxHeight="740"
@@ -371,6 +379,26 @@
                           VerticalAlignment="Center" />
           </Grid>
 
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Guardar o que eu ouço" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="{Binding PlayHistorySubtitle}" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="text-link"
+                    FontSize="12"
+                    Margin="0,0,10,0"
+                    VerticalAlignment="Center"
+                    Content="{Binding ClearPlayHistoryLabel}"
+                    Command="{Binding ClearPlayHistoryCommand}"
+                    IsVisible="{Binding HasPlayHistory}" />
+            <ToggleSwitch Grid.Column="2"
+                          IsChecked="{Binding SavePlayHistory, Mode=TwoWay}"
+                          OnContent=""
+                          OffContent=""
+                          VerticalAlignment="Center" />
+          </Grid>
+
           <!-- Discord Rich Presence (zero config — official Aoidos App ID built in) -->
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
@@ -451,7 +479,8 @@
     </Grid>
 
     <!-- Inline Modal Overlay 2: Lightweight 5-Band Equalizer & Volume Normalization -->
-    <Grid Background="#B806080B"
+    <Grid Classes="modal"
+          Background="#B806080B"
           IsVisible="{Binding IsEqualizerModalOpen}">
       <Border Width="420"
               VerticalAlignment="Center"
@@ -484,7 +513,7 @@
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
               <TextBlock Text="Normalizar volume" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
-              <TextBlock Text="Mantém nível constante entre faixas diferentes" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+              <TextBlock Text="Deixa todas as músicas na mesma altura, sem mexer na dinâmica" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
             </StackPanel>
             <ToggleSwitch Grid.Column="1" IsChecked="{Binding NormalizeVolume, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" />
           </Grid>

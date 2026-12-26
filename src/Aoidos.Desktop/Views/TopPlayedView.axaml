@@ -19,7 +19,7 @@
                    FontSize="26"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource BrushTextPrimary}" />
-        <TextBlock Text="As faixas com mais reproduções sincronizadas na sua conta."
+        <TextBlock Text="O que você mais tocou no Aoidos, completado com destaques das suas contas."
                    FontSize="13"
                    Foreground="{DynamicResource BrushTextSecondary}" />
       </StackPanel>
