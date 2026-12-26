@@ -266,7 +266,7 @@
                   Orientation="Horizontal"
                   HorizontalAlignment="Right"
                   VerticalAlignment="Center"
-                  Spacing="6">
+                  Spacing="4">
 
         <Button Classes="icon-btn toggle-icon-btn"
                 Classes.active="{Binding IsEqualizerActive}"
@@ -286,6 +286,15 @@
         </Button>
 
         <Button Classes="icon-btn"
+                Width="30"
+                Height="30"
+                Command="{Binding ToggleFlowCommand}"
+                IsEnabled="{Binding HasTrack}"
+                ToolTip.Tip="Modo Flow: capa, letra e cores do álbum em tela cheia (F11)">
+          <PathIcon Data="{StaticResource IconFlow}" Width="16" Height="16" />
+        </Button>
+
+        <Button Classes="icon-btn"
                 Width="28"
                 Height="28"
                 Margin="4,0,0,0"
@@ -298,7 +307,7 @@
         </Button>
 
         <Slider Classes="slim-slider"
-                Width="86"
+                Width="62"
                 Minimum="0"
                 Maximum="100"
                 Value="{Binding Volume, Mode=TwoWay}"
@@ -311,7 +320,7 @@
                 BorderBrush="{DynamicResource BrushBorderSubtle}"
                 BorderThickness="1"
                 Padding="8,0"
-                Margin="6,0,0,0"
+                Margin="2,0,0,0"
                 ToolTip.Tip="{Binding StatusPillTooltip}">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Ellipse Width="5" Height="5" Fill="{DynamicResource BrushSuccess}" VerticalAlignment="Center" />

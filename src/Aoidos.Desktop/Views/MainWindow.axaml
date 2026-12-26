@@ -20,7 +20,7 @@
 
   <Grid>
     <!-- Main Shell Grid -->
-    <Grid RowDefinitions="52, *, 84">
+    <Grid Name="Shell" RowDefinitions="52, *, 84">
 
       <!-- ROW 0: Minimal Architectural Titlebar -->
       <Border Grid.Row="0"
@@ -369,6 +369,18 @@
 
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Modo Flow automático" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Capa e letra em tela cheia após 5 min tocando sem você mexer" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          IsChecked="{Binding AutoFlow, Mode=TwoWay}"
+                          OnContent=""
+                          OffContent=""
+                          VerticalAlignment="Center" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
               <TextBlock Text="Minimizar para bandeja" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
               <TextBlock Text="Continua tocando em segundo plano ao fechar a janela" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
             </StackPanel>
@@ -579,6 +591,9 @@
         </StackPanel>
       </Border>
     </Grid>
+
+    <!-- Flow mode lives here only while it is open -->
+    <Panel Name="FlowHost" />
 
     <!-- Minimal Architectural Startup Splash (calm M1 emblem + horizon hairline fade) -->
     <Border Name="StartupSplashOverlay"

@@ -13,6 +13,7 @@ namespace Aoidos.Desktop.Controls;
 public static partial class ArtworkCache
 {
     private const int MaxEntries = 28;
+    private const int LargeBucket = 640; // full screen cover, about 1.6 MB
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
@@ -42,7 +43,13 @@ public static partial class ArtworkCache
         if (string.IsNullOrWhiteSpace(url))
             return Task.FromResult<Bitmap?>(null);
 
-        var bucket = decodeWidth <= 96 ? 96 : (decodeWidth <= 200 ? 192 : 320);
+        var bucket = decodeWidth switch
+        {
+            <= 96 => 96,
+            <= 200 => 192,
+            <= 320 => 320,
+            _ => LargeBucket
+        };
         var cacheKey = $"{bucket}|{url}";
 
         lock (LruLock)
@@ -99,7 +106,7 @@ public static partial class ArtworkCache
         await DownloadGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var sizedUrl = RewriteGoogleArtworkSize(url, bucket);
+            var sizedUrl = RewriteArtworkSize(url, bucket);
             using var response = await Http.GetAsync(sizedUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
@@ -135,6 +142,16 @@ public static partial class ArtworkCache
                 Index.Remove(cacheKey);
             }
 
+            // Full screen covers are heavy, so only the current one stays
+            if (IsLarge(cacheKey))
+            {
+                foreach (var old in LruOrder.Where(entry => IsLarge(entry.Key)).ToList())
+                {
+                    LruOrder.Remove(old);
+                    Index.Remove(old.Key);
+                }
+            }
+
             var node = new LinkedListNode<CacheEntry>(new CacheEntry(cacheKey, bitmap));
             LruOrder.AddFirst(node);
             Index[cacheKey] = node;
@@ -147,8 +164,14 @@ public static partial class ArtworkCache
         }
     }
 
-    private static string RewriteGoogleArtworkSize(string url, int bucket)
+    private static bool IsLarge(string cacheKey) => cacheKey.StartsWith($"{LargeBucket}|", StringComparison.Ordinal);
+
+    private static string RewriteArtworkSize(string url, int bucket)
     {
+        // Spotify song covers come in 300px; the same picture exists in 640px under another prefix
+        if (bucket == LargeBucket)
+            url = url.Replace("/ab67616d00001e02", "/ab67616d0000b273", StringComparison.Ordinal);
+
         if (!url.Contains("googleusercontent.com", StringComparison.OrdinalIgnoreCase))
             return url;
 
@@ -156,7 +179,8 @@ public static partial class ArtworkCache
         {
             <= 96 => 120,
             <= 192 => 256,
-            _ => 544
+            <= 320 => 544,
+            _ => 720
         };
 
         return GoogleSizeSuffixRegex().Replace(url, $"=w{targetDim}-h{targetDim}-l90-rj");

@@ -191,7 +191,7 @@ public partial class CoverArtControl : UserControl
 
         _loadedUrl = url;
         var targetWidth = !double.IsNaN(Width) && Width > 0 ? Width : 128;
-        var decodeWidth = targetWidth <= 64 ? 96 : (targetWidth <= 180 ? 192 : 320);
+        var decodeWidth = targetWidth switch { <= 64 => 96, <= 180 => 192, <= 320 => 320, _ => 640 };
         var loading = ArtworkCache.GetOrLoadAsync(url, decodeWidth);
         if (loading.IsCompletedSuccessfully && Dispatcher.UIThread.CheckAccess())
         {

@@ -99,13 +99,19 @@ public static class SmoothScroll
 
         public bool IsMoving { get; private set; }
         public Vector Target { get; private set; }
+        private bool WasMovedElsewhere => (viewer.Offset - _lastApplied).Length > 1;
 
         public void MoveTo(TopLevel window, Vector target, double smoothing)
         {
             Target = target;
             _smoothing = smoothing;
             if (IsMoving)
+            {
+                // The content changed mid-way (new lyrics, for example): go on from where it is now
+                if (WasMovedElsewhere)
+                    _position = _lastApplied = viewer.Offset;
                 return;
+            }
 
             _window = window;
             _position = _lastApplied = viewer.Offset;
@@ -117,8 +123,7 @@ public static class SmoothScroll
         private void OnFrame(TimeSpan now)
         {
             // Dragging the scrollbar, a new page or a shorter list takes over from the glide
-            var wasMovedElsewhere = (viewer.Offset - _lastApplied).Length > 1;
-            if (_window is null || !viewer.IsAttachedToVisualTree() || wasMovedElsewhere)
+            if (_window is null || !viewer.IsAttachedToVisualTree() || WasMovedElsewhere)
             {
                 IsMoving = false;
                 return;

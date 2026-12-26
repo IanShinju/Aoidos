@@ -61,7 +61,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             () => LyricsPanel.ToggleLyricsPane(),
             () => LyricsPanel.ToggleQueuePane(),
             ToggleEqualizerModal,
-            () => MiniPlayerToggleRequested?.Invoke());
+            () => MiniPlayerToggleRequested?.Invoke(),
+            () => FlowToggleRequested?.Invoke());
 
         LyricsPanel.PanelStateChanged += () =>
             PlayerBar.SyncRightPanelState(LyricsPanel.IsOpen, LyricsPanel.IsQueueTab);
@@ -102,6 +103,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         PlaylistDetailViewModel = CreatePlaylistPage();
         _playHistoryRecorder = new PlayHistoryRecorder(engine, router.PlayHistory, () => _preferences.SavePlayHistory);
         _savePlayHistory = preferences.SavePlayHistory;
+        _autoFlow = preferences.AutoFlow;
 
         _currentEntry = new NavEntry("Home", HomeViewModel, null);
         _currentViewModel = HomeViewModel;
@@ -124,6 +126,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public ObservableCollection<PlaylistCardViewModel> SidebarPlaylists { get; } = [];
 
     public event Action? MiniPlayerToggleRequested;
+    public event Action? FlowToggleRequested;
     public event Action? PickLocalFolderRequested;
     public event Action? CreatePlaylistWindowRequested;
     public event Action<UpdateReleaseInfo?>? UpdateWindowRequested;
@@ -297,6 +300,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     partial void OnMinimizeToTrayChanged(bool value)
     {
         _preferences.MinimizeToTray = value;
+        _prefsStore.Save(_preferences);
+    }
+
+    /// <summary>Opens Flow by itself when music plays and nobody touches the app for a few minutes.</summary>
+    [ObservableProperty]
+    private bool _autoFlow;
+
+    partial void OnAutoFlowChanged(bool value)
+    {
+        _preferences.AutoFlow = value;
         _prefsStore.Save(_preferences);
     }
 

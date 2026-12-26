@@ -1,0 +1,139 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Aoidos.Desktop.ViewModels"
+             xmlns:controls="using:Aoidos.Desktop.Controls"
+             x:Class="Aoidos.Desktop.Views.FlowView"
+             x:DataType="vm:MainWindowViewModel"
+             Opacity="0">
+
+  <!-- Colors come from the album: FlowView.axaml.cs overrides the app's brushes just for this view -->
+  <UserControl.Transitions>
+    <Transitions>
+      <DoubleTransition Property="Opacity" Duration="0:0:0.35" Easing="CubicEaseOut" />
+    </Transitions>
+  </UserControl.Transitions>
+
+  <UserControl.Styles>
+    <Style Selector="Button.lyric-line">
+      <Setter Property="FontSize" Value="{DynamicResource FlowLyricSize}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <!-- The right side leaves room for the active line, which grows by 5% -->
+      <Setter Property="Padding" Value="0,9,72,9" />
+    </Style>
+    <Style Selector="Border.flow-backdrop">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.7" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Panel.flow-controls">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Panel.flow-controls.shown">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Name="Backdrop" Classes="flow-backdrop">
+    <Grid ColumnDefinitions="*,1.2*">
+
+      <!-- Cover, song and progress. Takes the whole screen when there are no lyrics -->
+      <StackPanel Name="NowPlaying"
+                  Grid.Column="0"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center">
+        <controls:CoverArtControl Name="Cover"
+                                  Width="480"
+                                  Height="480"
+                                  ImageUrl="{Binding PlayerBar.CoverImageUrl}"
+                                  StartHex="{Binding PlayerBar.CoverStartHex}"
+                                  EndHex="{Binding PlayerBar.CoverEndHex}"
+                                  Monogram="{Binding PlayerBar.CoverMonogram}"
+                                  MonogramFontSize="90"
+                                  ArtCornerRadius="10" />
+
+        <TextBlock Text="{Binding PlayerBar.TrackTitle}"
+                   FontSize="{DynamicResource FlowTitleSize}"
+                   FontWeight="Bold"
+                   Foreground="{DynamicResource BrushTextPrimary}"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="0,24,0,0" />
+        <TextBlock Text="{Binding PlayerBar.TrackArtist}"
+                   FontSize="{DynamicResource FlowArtistSize}"
+                   Foreground="{DynamicResource BrushTextSecondary}"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="0,4,0,0" />
+
+        <ProgressBar Height="4"
+                     MinHeight="4"
+                     MinWidth="0"
+                     CornerRadius="2"
+                     Margin="0,20,0,0"
+                     Background="{DynamicResource BrushSliderTrack}"
+                     Foreground="{DynamicResource BrushSliderFill}"
+                     Maximum="{Binding PlayerBar.DurationSeconds}"
+                     Value="{Binding PlayerBar.PositionSeconds, Mode=OneWay}" />
+        <Grid ColumnDefinitions="*,*" Margin="0,8,0,0">
+          <TextBlock Text="{Binding PlayerBar.ElapsedLabel}" FontSize="{DynamicResource FlowTimeSize}" Foreground="{DynamicResource BrushTextMuted}" />
+          <TextBlock Grid.Column="1" Text="{Binding PlayerBar.DurationLabel}" FontSize="{DynamicResource FlowTimeSize}" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" />
+        </Grid>
+
+        <Panel Name="TransportControls" Classes="flow-controls">
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="18">
+            <Button Classes="icon-btn" Width="40" Height="40" Command="{Binding PlayerBar.PreviousCommand}" ToolTip.Tip="Anterior">
+              <PathIcon Data="{StaticResource IconPrevious}" Width="19" Height="19" />
+            </Button>
+            <Button Classes="primary-play-fab" Command="{Binding PlayerBar.TogglePlayPauseCommand}" ToolTip.Tip="Reproduzir / Pausar (Espaço)">
+              <Panel>
+                <PathIcon Data="{StaticResource IconPlay}" Width="15" Height="15" Margin="2,0,0,0" Foreground="{DynamicResource BrushPlayFabIcon}" IsVisible="{Binding !PlayerBar.IsPlaying}" />
+                <PathIcon Data="{StaticResource IconPause}" Width="15" Height="15" Foreground="{DynamicResource BrushPlayFabIcon}" IsVisible="{Binding PlayerBar.IsPlaying}" />
+              </Panel>
+            </Button>
+            <Button Classes="icon-btn" Width="40" Height="40" Command="{Binding PlayerBar.NextCommand}" ToolTip.Tip="Próxima">
+              <PathIcon Data="{StaticResource IconNext}" Width="19" Height="19" />
+            </Button>
+          </StackPanel>
+        </Panel>
+      </StackPanel>
+
+      <!-- Lyrics -->
+      <Panel Name="LyricsArea" Grid.Column="1" ClipToBounds="True">
+        <ScrollViewer Name="LyricsScrollViewer"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Hidden">
+          <ItemsControl Name="LyricsItemsControl" ItemsSource="{Binding LyricsPanel.Lines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LyricLineViewModel">
+                <Button Classes="lyric-line"
+                        Classes.active="{Binding IsActive}"
+                        Classes.past="{Binding IsPast}"
+                        Command="{Binding SeekCommand}">
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <Border Name="FadeTop" Classes="flow-backdrop" VerticalAlignment="Top" IsHitTestVisible="False" />
+        <Border Name="FadeBottom" Classes="flow-backdrop" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+      </Panel>
+
+      <Panel Name="ExitControls" Classes="flow-controls" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="24">
+        <Button Classes="ghost-pill"
+                Height="34"
+                Padding="16,0"
+                FontSize="13"
+                Content="Sair do Flow · Esc"
+                Command="{Binding PlayerBar.ToggleFlowCommand}" />
+      </Panel>
+    </Grid>
+  </Border>
+</UserControl>

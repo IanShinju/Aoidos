@@ -1,3 +1,4 @@
+using Aoidos.Core.Services;
 using Aoidos.Desktop.Controls;
 using Aoidos.Desktop.Platform;
 using Aoidos.Desktop.ViewModels;
@@ -18,6 +19,13 @@ public partial class MainWindow : Window
     private MainWindowViewModel? _vm;
     private bool _splashStarted;
 
+    private static readonly TimeSpan AutoFlowAfter = TimeSpan.FromMinutes(5);
+    private readonly DispatcherTimer _idleTimer;
+    private long _lastInputTick = Environment.TickCount64;
+    private Point _lastPointer;
+    private FlowView? _flow;
+    private WindowState _stateBeforeFlow;
+
     public bool AllowActualClose { get; set; }
 
     public MainWindow()
@@ -32,6 +40,13 @@ public partial class MainWindow : Window
         Opened += OnWindowOpened;
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
+
+        AddHandler(PointerMovedEvent, OnAnyPointerMoved, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, (_, _) => NoteInput(), RoutingStrategies.Tunnel);
+        AddHandler(PointerWheelChangedEvent, (_, _) => NoteInput(), RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, _) => NoteInput(), RoutingStrategies.Tunnel);
+        _idleTimer = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => OpenFlowWhenIdle());
+        _idleTimer.Start();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -42,6 +57,7 @@ public partial class MainWindow : Window
             _vm.CreatePlaylistWindowRequested -= OnCreatePlaylistWindowRequested;
             _vm.UpdateWindowRequested -= OnUpdateWindowRequested;
             _vm.OnboardingWindowRequested -= OnOnboardingWindowRequested;
+            _vm.FlowToggleRequested -= ToggleFlow;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -51,6 +67,7 @@ public partial class MainWindow : Window
             _vm.CreatePlaylistWindowRequested += OnCreatePlaylistWindowRequested;
             _vm.UpdateWindowRequested += OnUpdateWindowRequested;
             _vm.OnboardingWindowRequested += OnOnboardingWindowRequested;
+            _vm.FlowToggleRequested += ToggleFlow;
         }
     }
 
@@ -172,8 +189,83 @@ public partial class MainWindow : Window
         }
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // Sent to the tray or swapped for the mini player: come back to the normal window next time
+        if (change.Property == IsVisibleProperty && !IsVisible)
+            CloseFlow();
+    }
+
+    private void NoteInput() => _lastInputTick = Environment.TickCount64;
+
+    private void OnAnyPointerMoved(object? sender, PointerEventArgs e)
+    {
+        // Windows also reports a "move" when the content under a still pointer changes
+        var position = e.GetPosition(this);
+        if (position == _lastPointer)
+            return;
+
+        _lastPointer = position;
+        NoteInput();
+    }
+
+    private void OpenFlowWhenIdle()
+    {
+        var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastInputTick);
+        if (idle >= AutoFlowAfter && IsActive
+            && _vm is { AutoFlow: true, PlayerBar.IsPlaying: true, IsConnectModalOpen: false, IsEqualizerModalOpen: false })
+            OpenFlow(keepScreenOn: false);
+    }
+
+    private void ToggleFlow()
+    {
+        if (_flow is null)
+            OpenFlow(keepScreenOn: true);
+        else
+            CloseFlow();
+    }
+
+    /// <param name="keepScreenOn">Only when the user asked for Flow; opened by itself, the screen may still turn off as usual.</param>
+    private void OpenFlow(bool keepScreenOn)
+    {
+        if (_flow is not null || _vm is not { PlayerBar.HasTrack: true })
+            return;
+
+        var flow = _flow = new FlowView { DataContext = _vm };
+        FlowHost.Children.Add(flow);
+        _stateBeforeFlow = WindowState;
+        WindowState = WindowState.FullScreen;
+        ScreenAwake.Set(keepScreenOn);
+
+        // Once covered, the normal interface stops being laid out and drawn
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (_flow == flow)
+                Shell.IsVisible = false;
+        }, TimeSpan.FromMilliseconds(450));
+        ArtworkCache.TrimToRecent(12);
+        MemoryTrimmer.ScheduleTrim(2500);
+    }
+
+    private void CloseFlow()
+    {
+        if (_flow is null)
+            return;
+
+        FlowHost.Children.Remove(_flow);
+        _flow = null;
+        Shell.IsVisible = true;
+        WindowState = _stateBeforeFlow;
+        ScreenAwake.Set(false);
+        NoteInput();
+        _vm?.LyricsPanel.ResumeAutoScrollCommand.Execute(null);
+        MemoryTrimmer.ScheduleTrim(1500);
+    }
+
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        _idleTimer.Stop();
         _mediaKeyHook?.Dispose();
         _mediaKeyHook = null;
     }
@@ -251,6 +343,13 @@ public partial class MainWindow : Window
         var focused = FocusManager?.GetFocusedElement();
         var isTyping = focused is TextBox;
 
+        if (e.Key == Key.F11 || (e.Key == Key.Escape && _flow is not null))
+        {
+            ToggleFlow();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape && DataContext is MainWindowViewModel vmModal)
         {
             if (vmModal.IsConnectModalOpen)
@@ -291,7 +390,7 @@ public partial class MainWindow : Window
             vmSpace.PlayerBar.TogglePlayPauseCommand.Execute(null);
             e.Handled = true;
         }
-        else if (e.Key == Key.OemQuestion || e.Key == Key.Divide)
+        else if (_flow is null && e.Key is (Key.OemQuestion or Key.Divide))
         {
             SearchBox.Focus();
             e.Handled = true;

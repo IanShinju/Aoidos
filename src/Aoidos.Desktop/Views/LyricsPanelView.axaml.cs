@@ -38,9 +38,10 @@ public partial class LyricsPanelView : UserControl
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (index < 0 || LyricsItemsControl is null || LyricsScrollViewer is null)
+            if (index < 0 || LyricsItemsControl is null || LyricsScrollViewer is null || !IsEffectivelyVisible)
                 return;
 
+            LyricsScrollViewer.UpdateLayout(); // lyrics that just arrived have no position yet
             var container = LyricsItemsControl.ContainerFromIndex(index);
             if (container is null)
                 return;
