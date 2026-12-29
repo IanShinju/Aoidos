@@ -69,7 +69,8 @@ public static partial class TrackMatcher
         // Someone else's upload, or a name written in another alphabet: only the length can confirm it.
         // Anything else by another artist is a cover.
         var mayBeSameArtist = isArtistInTitle || UsesOtherAlphabet(wanted.Artist) != UsesOtherAlphabet(result.Artist);
-        if (!isSameArtist && !(mayBeSameArtist && areLengthsKnown && difference <= 3 && titleScore >= 50))
+        var isSameRelease = !isSameArtist && titleScore == 60 && areLengthsKnown && difference <= 2 && IsSameAlbum(wanted, result);
+        if (!isSameArtist && !isSameRelease && !(mayBeSameArtist && areLengthsKnown && difference <= 3 && titleScore >= 50))
             return 0;
 
         var lengthScore = !areLengthsKnown ? -10
@@ -79,8 +80,37 @@ public static partial class TrackMatcher
             : difference <= 45 ? -50 // an official video with an intro is better than nothing
             : -1000;
 
-        return Math.Max(0, titleScore + (isSameArtist ? 40 : isArtistInTitle ? 20 : 0) + lengthScore);
+        return Math.Max(0, titleScore + (isSameArtist ? 40 : isArtistInTitle || isSameRelease ? 20 : 0) + lengthScore);
     }
+
+    /// <summary>
+    /// Artists change names, and each service may keep a different one: "Dave La Garza" is "DLG." on YouTube.
+    /// An album called like the song proves nothing, since covers are released that way too.
+    /// </summary>
+    private static bool IsSameAlbum(Track wanted, Track result)
+    {
+        var album = Normalize(wanted.Album);
+        return album == Normalize(result.Album) &&
+            WordsOf(album).Except(WordsOf(Normalize(wanted.Title))).Except(["single", "ep", "deluxe", "version"]).Any();
+    }
+
+    /// <summary>
+    /// How sure it is that both are the same song, whatever the recording: 60 for the same title, 0 for another song.
+    /// Enough to share the words, not the timing.
+    /// </summary>
+    public static int ScoreSong(Track wanted, Track result)
+    {
+        var artists = ArtistsOf(wanted);
+        var resultArtists = ArtistsOf(result);
+        var isSameArtist = artists.Any(a => resultArtists.Any(b => $" {a} ".Contains($" {b} ", StringComparison.Ordinal) || $" {b} ".Contains($" {a} ", StringComparison.Ordinal)));
+        return isSameArtist ? ScoreTitle(wanted, result, artists) : 0;
+    }
+
+    /// <summary>False between a song and its remix, live or slowed-down version.</summary>
+    public static bool IsSameVariant(Track wanted, Track result) => VariantsOf(wanted.Title).SetEquals(VariantsOf(result.Title));
+
+    /// <summary>The title alone, without guests, "Official Video", "Slowed" and the like.</summary>
+    public static string PlainTitle(string title) => CleanTitle(title);
 
     private static bool UsesOtherAlphabet(string name) => name.Any(c => char.IsLetter(c) && c > '\u024F');
 
@@ -93,8 +123,10 @@ public static partial class TrackMatcher
 
         // Uploads are often called "Artist - Song"
         var artistWords = artists.Concat(ArtistsOf(result)).SelectMany(WordsOf).ToHashSet();
+        // Naming the album or the film the song is from does not make it another song
+        var originWords = WordsOf(Normalize($"{wanted.Title} {wanted.Album}"));
         // Some catalogs put the original title next to the translated one: "斜光 - Rays of Light"
-        var extra = resultWords.Count(x => !wantedWords.Contains(x) && !artistWords.Contains(x) && !UsesOtherAlphabet(x));
+        var extra = resultWords.Count(x => !wantedWords.Contains(x) && !artistWords.Contains(x) && !originWords.Contains(x) && !UsesOtherAlphabet(x));
         var missing = wantedWords.Count(x => !resultWords.Contains(x) && !artistWords.Contains(x) && !UsesOtherAlphabet(x));
         var common = wantedWords.Count(resultWords.Contains);
 
@@ -121,6 +153,8 @@ public static partial class TrackMatcher
     {
         var text = NoiseInBracketsRegex().Replace(Fold(title), " ");
         text = NoiseAfterDashRegex().Replace(text, " ");
+        // Already compared as variants, and everyone writes them differently: "Sped Up", "speed up version"
+        text = ReverbRegex().Replace(SpedUpRegex().Replace(SlowedRegex().Replace(text, " "), " "), " ");
         return Normalize(FeaturingRegex().Replace(text, " "));
     }
 
@@ -174,10 +208,10 @@ public static partial class TrackMatcher
     [GeneratedRegex(@"[\(\[](feat|ft|part)\b[^\)\]]*[\)\]]")]
     private static partial Regex GuestsInBracketsRegex();
 
-    [GeneratedRegex(@"[\(\[][^\)\]]*\b(feat|ft|part|with|com|prod|official|oficial|lyrics?|letra|legendad[ao]|audio|visuali[sz]er|video|clipe?|remaster(ed)?|bonus|deluxe|explicit|hd|hq|4k)\b[^\)\]]*[\)\]]")]
+    [GeneratedRegex(@"[\(\[][^\)\]]*\b(feat|ft|part|with|com|prod|official|oficial|lyrics?|letra|legendad[ao]|audio|visuali[sz]er|video|clipe?|remaster(ed)?|bonus|deluxe|explicit|hd|hq|4k|from|soundtrack|ost)\b[^\)\]]*[\)\]]")]
     private static partial Regex NoiseInBracketsRegex();
 
-    [GeneratedRegex(@" [-–|] (\d{4} )?(remaster|bonus|single version|album version|official|lyrics?|audio|legendad)\S*.*$")]
+    [GeneratedRegex(@" [-–|] (\d{4} )?(remaster|bonus|single version|album version|official|lyrics?|audio|legendad|from [""“”])\S*.*$")]
     private static partial Regex NoiseAfterDashRegex();
 
     [GeneratedRegex(@"\b(feat|ft)\b.*$|\b(official|lyrics?|legendad[ao]|audio|video|visuali[sz]er)\b")]

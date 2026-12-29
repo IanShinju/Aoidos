@@ -45,7 +45,7 @@ public sealed class MockLyricsProvider : ILyricsProvider
         ]
     };
 
-    public Task<LyricsResult?> GetLyricsAsync(Track track, CancellationToken ct = default)
+    public Task<LyricsResult?> GetLyricsAsync(Track track, TimeSpan duration, CancellationToken ct = default)
     {
         if (_customLyrics.TryGetValue(track.Id, out var lines))
         {

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Aoidos.Core.Interfaces;
@@ -13,12 +14,18 @@ namespace Aoidos.Core.Services;
 /// </summary>
 public sealed partial class LrcLibLyricsProvider : ILyricsProvider, IDisposable
 {
+    // Beyond this the audio has an intro or a cut of its own, and the lines would light up at the wrong time
+    private const double MaxSyncDifference = 5;
+
     private readonly HttpClient _http;
+    private readonly Func<string, (string Title, string Artist)?>? _findPlayedVersion;
     private readonly MockLyricsProvider _offlineFallback = new();
     private readonly ConcurrentDictionary<string, LyricsResult?> _cache = new();
 
-    public LrcLibLyricsProvider()
+    /// <param name="findPlayedVersion">The title and artist another service gives to the song with this ID.</param>
+    public LrcLibLyricsProvider(Func<string, (string Title, string Artist)?>? findPlayedVersion = null)
     {
+        _findPlayedVersion = findPlayedVersion;
         var handler = new SocketsHttpHandler
         {
             PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
@@ -32,136 +39,204 @@ public sealed partial class LrcLibLyricsProvider : ILyricsProvider, IDisposable
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Aoidos/0.3 (https://github.com/IanShinju/Aoidos)");
     }
 
-    public async Task<LyricsResult?> GetLyricsAsync(Track track, CancellationToken ct = default)
+    public async Task<LyricsResult?> GetLyricsAsync(Track track, TimeSpan duration, CancellationToken ct = default)
     {
         if (track.Id.StartsWith("trk-", StringComparison.OrdinalIgnoreCase))
-            return await _offlineFallback.GetLyricsAsync(track, ct);
+            return await _offlineFallback.GetLyricsAsync(track, duration, ct);
 
-        if (_cache.TryGetValue(track.Id, out var cached))
+        var key = $"{track.Id}|{Math.Round(duration.TotalSeconds)}";
+        if (_cache.TryGetValue(key, out var cached))
             return cached;
 
-        try
+        var result = await FindAsync(track, duration, ct);
+        if (_cache.Count > 80)
+            _cache.Clear();
+
+        // Only an answer is kept: when the service fails, an exception gets here instead
+        _cache[key] = result;
+        return result;
+    }
+
+    private async Task<LyricsResult?> FindAsync(Track track, TimeSpan duration, CancellationToken ct)
+    {
+        LyricsResult? secondBest = null;
+        foreach (var wanted in NamesOf(track, duration))
         {
-            var cleanTitle = CleanTrackTitle(track.Title);
-            var cleanArtist = CleanArtistName(track.Artist);
+            var title = Uri.EscapeDataString(TrackMatcher.PlainTitle(wanted.Title));
+            var artist = Uri.EscapeDataString(FirstArtist(wanted.Artist));
+            var seconds = (int)Math.Round(duration.TotalSeconds);
 
-            // 1) Exact match endpoint (/api/get)
-            var durationSec = (int)Math.Round(track.Duration.TotalSeconds);
-            var getUrl = $"/api/get?track_name={Uri.EscapeDataString(cleanTitle)}&artist_name={Uri.EscapeDataString(cleanArtist)}";
-            if (durationSec > 10)
-                getUrl += $"&duration={durationSec}";
+            // Anyone can add entries, and popular songs have many without words. The two searches bring different ones.
+            string[] urls =
+            [
+                $"/api/get?track_name={title}&artist_name={artist}&duration={seconds}",
+                $"/api/search?q={title}%20{artist}",
+                $"/api/search?track_name={title}&artist_name={artist}"
+            ];
 
-            var result = await TryFetchSingleAsync(track.Id, getUrl, ct);
-
-            // 2) Broad search fallback (/api/search) if exact match missed
-            if (result is null)
+            foreach (var url in seconds > 10 ? urls : urls[1..])
             {
-                var query = $"{cleanTitle} {cleanArtist}".Trim();
-                var searchUrl = $"/api/search?q={Uri.EscapeDataString(query)}";
-                result = await TryFetchFromSearchAsync(track.Id, searchUrl, track.Duration, ct);
+                using var answer = await GetJsonAsync(url, ct);
+                if (answer is null)
+                    continue;
+
+                var entries = answer.RootElement.ValueKind == JsonValueKind.Array ? answer.RootElement.EnumerateArray().ToArray() : [answer.RootElement];
+                if (Pick(wanted, entries) is not { } found)
+                    continue;
+
+                if (found.IsSynced)
+                    return found;
+                secondBest = Better(secondBest, found);
             }
 
-            if (_cache.Count > 80)
-                _cache.Clear();
+            if (secondBest is { Lines.Count: > 0 })
+                break;
+        }
 
-            _cache[track.Id] = result;
-            return result;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            return null;
-        }
+        return secondBest;
     }
 
-    private async Task<LyricsResult?> TryFetchSingleAsync(string trackId, string url, CancellationToken ct)
+    /// <summary>The names the song may be listed under, most likely first.</summary>
+    private IEnumerable<Track> NamesOf(Track track, TimeSpan duration)
     {
-        using var response = await _http.GetAsync(url, ct);
-        if (!response.IsSuccessStatusCode)
-            return null;
+        var names = new List<(string Title, string Artist)>();
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        return ParseLrcLibElement(trackId, doc.RootElement);
+        // On YouTube the uploader is often not the artist: "Don Toliver - No Pole [Slowed]", by "Late Hrz"
+        var parts = track.SourceId == "spotify" ? [] : ArtistDashTitleRegex().Split(track.Title, 2);
+        var hasBoth = parts.Length == 2 && parts.All(p => TrackMatcher.PlainTitle(p).Length > 0);
+        if (hasBoth)
+            names.Add((parts[1], parts[0]));
+
+        names.Add((track.Title, track.Artist));
+        if (hasBoth)
+            names.Add((parts[0], OutsideBracketsRegex().Match(parts[1]).Value)); // "FIELD TRIP - Kanye West (From VULTURES 2)"
+
+        if (_findPlayedVersion?.Invoke(track.Id) is { } version)
+            names.Add(version);
+
+        return names
+            .DistinctBy(n => (TrackMatcher.PlainTitle(n.Title), FirstArtist(n.Artist).ToLowerInvariant()))
+            .Select(n => new Track
+            {
+                Id = track.Id,
+                Title = n.Title,
+                Artist = n.Artist,
+                Album = track.Album,
+                Duration = duration,
+                MoodTag = string.Empty,
+                AccentHex = string.Empty,
+                CoverStartHex = string.Empty,
+                CoverEndHex = string.Empty,
+                Monogram = string.Empty
+            });
     }
 
-    private async Task<LyricsResult?> TryFetchFromSearchAsync(string trackId, string url, TimeSpan targetDuration, CancellationToken ct)
+    /// <summary>
+    /// Synced lyrics made for this very recording, or else the words alone from another recording of the song.
+    /// Lines lighting up at the wrong time are worse than none lighting up.
+    /// </summary>
+    private static LyricsResult? Pick(Track wanted, IEnumerable<JsonElement> entries)
     {
-        using var response = await _http.GetAsync(url, ct);
-        if (!response.IsSuccessStatusCode)
-            return null;
+        LyricsResult? best = null;
+        var bestRank = (Kind: 0, Title: 0, Closeness: double.MinValue);
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
-            return null;
-
-        // Prefer entries that have syncedLyrics and closest duration
-        JsonElement? best = null;
-        double bestScore = double.MaxValue;
-
-        foreach (var item in doc.RootElement.EnumerateArray())
+        foreach (var entry in entries)
         {
-            var hasSynced = item.TryGetProperty("syncedLyrics", out var syncProp) &&
-                            syncProp.ValueKind == JsonValueKind.String &&
-                            !string.IsNullOrWhiteSpace(syncProp.GetString());
-            var hasPlain = item.TryGetProperty("plainLyrics", out var plainProp) &&
-                           plainProp.ValueKind == JsonValueKind.String &&
-                           !string.IsNullOrWhiteSpace(plainProp.GetString());
-
-            if (!hasSynced && !hasPlain)
+            var song = ToTrack(entry);
+            var titleScore = TrackMatcher.ScoreSong(wanted, song);
+            if (titleScore < 50)
                 continue;
 
-            var dur = item.TryGetProperty("duration", out var durProp) && durProp.ValueKind == JsonValueKind.Number
-                ? durProp.GetDouble()
-                : targetDuration.TotalSeconds;
+            var difference = wanted.Duration > TimeSpan.Zero && song.Duration > TimeSpan.Zero
+                ? Math.Abs((wanted.Duration - song.Duration).TotalSeconds)
+                : 0;
+            var isSameRecording = difference <= MaxSyncDifference && TrackMatcher.IsSameVariant(wanted, song);
+            var synced = isSameRecording ? TextOf(entry, "syncedLyrics") : null;
 
-            var distance = targetDuration > TimeSpan.Zero ? Math.Abs(dur - targetDuration.TotalSeconds) : 0;
-            var score = distance + (hasSynced ? 0 : 1000);
-            if (score < bestScore)
-            {
-                bestScore = score;
-                best = item;
-            }
+            var kind = synced is not null ? 3
+                : titleScore == 60 && (TextOf(entry, "plainLyrics") ?? TextOf(entry, "syncedLyrics")) is not null ? 2
+                : isSameRecording && entry.TryGetProperty("instrumental", out var flag) && flag.ValueKind == JsonValueKind.True ? 1
+                : 0;
+            var rank = (kind, titleScore, -difference);
+            if (kind == 0 || rank.CompareTo(bestRank) <= 0)
+                continue;
+
+            var result = kind == 1
+                ? new LyricsResult(wanted.Id, "Música instrumental", false, [])
+                : ToResult(wanted.Id, synced, entry);
+            if (result is not null)
+                (best, bestRank) = (result, rank);
         }
 
-        return best.HasValue ? ParseLrcLibElement(trackId, best.Value) : null;
+        return best;
     }
 
-    private static LyricsResult? ParseLrcLibElement(string trackId, JsonElement el)
+    private static LyricsResult? Better(LyricsResult? first, LyricsResult second) =>
+        first is { Lines.Count: > 0 } ? first : second;
+
+    private static LyricsResult? ToResult(string trackId, string? synced, JsonElement entry)
     {
-        if (el.TryGetProperty("syncedLyrics", out var syncedProp) &&
-            syncedProp.ValueKind == JsonValueKind.String)
+        if (synced is not null && ParseLrcLines(synced) is { Count: > 0 } lines)
+            return new LyricsResult(trackId, "LRCLIB · Sincronizado", true, lines);
+
+        var plain = TextOf(entry, "plainLyrics")?
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(text => new LyricLine(TimeSpan.Zero, text))
+                .ToList()
+            ?? ParseLrcLines(TextOf(entry, "syncedLyrics") ?? string.Empty)
+                .Select(line => line with { Timestamp = TimeSpan.Zero })
+                .ToList();
+        return plain.Count > 0 ? new LyricsResult(trackId, "LRCLIB · Sem sincronia", false, plain) : null;
+    }
+
+    private static Track ToTrack(JsonElement entry) => new()
+    {
+        Id = string.Empty,
+        Title = TextOf(entry, "trackName") ?? string.Empty,
+        Artist = TextOf(entry, "artistName") ?? string.Empty,
+        Album = TextOf(entry, "albumName") ?? string.Empty,
+        Duration = entry.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number ? TimeSpan.FromSeconds(d.GetDouble()) : TimeSpan.Zero,
+        MoodTag = string.Empty,
+        AccentHex = string.Empty,
+        CoverStartHex = string.Empty,
+        CoverEndHex = string.Empty,
+        Monogram = string.Empty
+    };
+
+    private static string? TextOf(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString()
+            : null;
+
+    /// <summary>Null when the service does not have it. Throws <see cref="HttpRequestException"/> when it does not answer.</summary>
+    private async Task<JsonDocument?> GetJsonAsync(string url, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
         {
-            var rawLrc = syncedProp.GetString();
-            if (!string.IsNullOrWhiteSpace(rawLrc))
+            var wait = TimeSpan.FromSeconds(1);
+            try
             {
-                var lines = ParseLrcLines(rawLrc);
-                if (lines.Count > 0)
-                    return new LyricsResult(trackId, "LRCLIB · Sincronizado", true, lines);
-            }
-        }
+                using var response = await _http.GetAsync(url, ct);
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                    return null;
 
-        if (el.TryGetProperty("plainLyrics", out var plainProp) &&
-            plainProp.ValueKind == JsonValueKind.String)
-        {
-            var rawPlain = plainProp.GetString();
-            if (!string.IsNullOrWhiteSpace(rawPlain))
+                if (response.IsSuccessStatusCode)
+                {
+                    await using var stream = await response.Content.ReadAsStreamAsync(ct);
+                    return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+                }
+
+                // The service asks for a pause when many songs are skipped in a row
+                wait = response.Headers.RetryAfter?.Delta ?? wait;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
             {
-                var lines = rawPlain
-                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Select(text => new LyricLine(TimeSpan.Zero, text))
-                    .ToList();
-
-                if (lines.Count > 0)
-                    return new LyricsResult(trackId, "LRCLIB · Letra simples", false, lines);
             }
-        }
 
-        return null;
+            if (attempt == 3 || wait > TimeSpan.FromSeconds(20))
+                throw new HttpRequestException("LRCLIB did not answer.");
+            await Task.Delay(wait, ct);
+        }
     }
 
     private static List<LyricLine> ParseLrcLines(string lrc)
@@ -198,29 +273,21 @@ public sealed partial class LrcLibLyricsProvider : ILyricsProvider, IDisposable
         return result;
     }
 
-    private static string CleanTrackTitle(string title)
-    {
-        // Strip "(feat. ...)", "(part. ...)", "[Official Video]", etc. for higher LRCLIB match rate
-        var cleaned = FeaturingParenRegex().Replace(title, string.Empty);
-        cleaned = BracketTagRegex().Replace(cleaned, string.Empty);
-        return cleaned.Trim();
-    }
-
-    private static string CleanArtistName(string artist)
+    private static string FirstArtist(string artist)
     {
         // Take primary artist before "&", ",", " e ", " feat."
-        var split = artist.Split([" & ", ", ", " e ", " feat.", " ft.", " part."], StringSplitOptions.RemoveEmptyEntries);
+        var split = artist.Split([" & ", ", ", " e ", " x ", " feat.", " ft.", " part."], StringSplitOptions.RemoveEmptyEntries);
         return split.Length > 0 ? split[0].Trim() : artist.Trim();
     }
 
     [GeneratedRegex(@"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]")]
     private static partial Regex LrcTimestampRegex();
 
-    [GeneratedRegex(@"\s*[\(\[](?:feat\.?|ft\.?|part\.?|with\s+)[^\)\]]*[\)\]]", RegexOptions.IgnoreCase)]
-    private static partial Regex FeaturingParenRegex();
+    [GeneratedRegex(@"\s+[-–—]\s+")]
+    private static partial Regex ArtistDashTitleRegex();
 
-    [GeneratedRegex(@"\s*[\(\[](?:official\s+.*|audio|lyric.*|remaster.*|explicit|clean)[\)\]]", RegexOptions.IgnoreCase)]
-    private static partial Regex BracketTagRegex();
+    [GeneratedRegex(@"^[^\(\[]*")]
+    private static partial Regex OutsideBracketsRegex();
 
     public void Dispose() => _http.Dispose();
 }

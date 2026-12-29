@@ -160,7 +160,7 @@ public sealed class YtDlpStreamResolver
     {
         try
         {
-            var version = TrackMatcher.FindBest(track, await SearchAsync(track, onStatus).ConfigureAwait(false))
+            var version = await FindVersionAsync(track, onStatus).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Não encontrei a versão original desta música.");
             return await DownloadInternalAsync(safeId, $"https://music.youtube.com/watch?v={version.Id}", onStatus).ConfigureAwait(false);
         }
@@ -170,7 +170,22 @@ public sealed class YtDlpStreamResolver
         }
     }
 
-    private async Task<IReadOnlyList<Track>> SearchAsync(Track track, Action<string>? onStatus)
+    private async Task<Track?> FindVersionAsync(Track track, Action<string>? onStatus)
+    {
+        // A long list of guests, or a common title, can hide the song; its album brings it back
+        var firstArtist = track.Artist.Split([',', '&', '•'], StringSplitOptions.TrimEntries)[0];
+        string[] queries = [$"{track.Artist} - {track.Title}", $"{firstArtist} {track.Title} {track.Album}".Trim()];
+
+        foreach (var query in queries)
+        {
+            if (TrackMatcher.FindBest(track, await SearchAsync(query, onStatus).ConfigureAwait(false)) is { } version)
+                return version;
+        }
+
+        return null;
+    }
+
+    private async Task<IReadOnlyList<Track>> SearchAsync(string query, Action<string>? onStatus)
     {
         var ytDlpPath = await MediaTools.EnsureYtDlpAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
         var (exitCode, stdout, _) = await RunProcessAsync(ytDlpPath,
@@ -180,7 +195,7 @@ public sealed class YtDlpStreamResolver
             "--encoding", "utf-8",
             "--flat-playlist",
             "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s",
-            $"ytsearch10:{track.Artist} - {track.Title}"
+            $"ytsearch10:{query}"
         ], CancellationToken.None).ConfigureAwait(false);
 
         if (exitCode != 0 && string.IsNullOrWhiteSpace(stdout))

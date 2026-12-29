@@ -93,7 +93,12 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isAutoScrollPaused;
 
+    [ObservableProperty]
+    private string _emptyLyricsText = string.Empty;
+
     private bool _isSyncedLyrics = true;
+    private string? _lyricsTrackId;
+    private TimeSpan _lyricsDuration;
 
     [ObservableProperty]
     private bool _hasLyrics;
@@ -198,9 +203,9 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
             HasTrack = track is not null;
             if (track is null)
             {
-                Lines.Clear();
-                HasLyrics = false;
-                ActiveLyricText = null;
+                _loadCts?.Cancel();
+                _lyricsTrackId = null;
+                ClearLines();
                 return;
             }
 
@@ -218,27 +223,50 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
         });
     }
 
+    private void ClearLines()
+    {
+        Lines.Clear();
+        ActiveLineIndex = -1;
+        ActiveLyricText = null;
+        HasLyrics = false;
+        _isSyncedLyrics = false;
+    }
+
     private async Task LoadLyricsForTrackAsync(Track track)
     {
+        // Called when the song is picked and again when it starts, which is when its real length is known
+        var duration = _engine.Duration;
+        var isSameTrack = track.Id == _lyricsTrackId;
+        if (isSameTrack && Math.Abs((duration - _lyricsDuration).TotalSeconds) <= 2)
+            return;
+
+        _lyricsTrackId = track.Id;
+        _lyricsDuration = duration;
+        if (!isSameTrack)
+        {
+            // The last song's lyrics must not stay while these are on their way
+            ClearLines();
+            LyricsSourceBadge = "Procurando letra";
+            EmptyLyricsText = "Procurando letra...";
+        }
+
         _loadCts?.Cancel();
         _loadCts = new CancellationTokenSource();
         var ct = _loadCts.Token;
 
         try
         {
-            var result = await _lyricsProvider.GetLyricsAsync(track, ct);
+            var result = await _lyricsProvider.GetLyricsAsync(track, duration, ct);
             if (ct.IsCancellationRequested)
                 return;
 
-            Lines.Clear();
-            ActiveLineIndex = -1;
-            ActiveLyricText = null;
-            HasLyrics = false;
-
+            ClearLines();
             if (result is null || result.Lines.Count == 0)
             {
-                _isSyncedLyrics = false;
-                LyricsSourceBadge = "Letra indisponível";
+                LyricsSourceBadge = result?.Source ?? "Letra indisponível";
+                EmptyLyricsText = result is null
+                    ? "Letra indisponível para esta faixa."
+                    : "Consta como instrumental, sem letra.";
                 return;
             }
 
@@ -256,6 +284,15 @@ public sealed partial class LyricsPanelViewModel : ViewModelBase, IDisposable
         catch (OperationCanceledException)
         {
             // Expected on fast track switch
+        }
+        catch (HttpRequestException) when (!ct.IsCancellationRequested)
+        {
+            _lyricsTrackId = null; // playing it again asks again
+            if (HasLyrics)
+                return;
+
+            LyricsSourceBadge = "Letra indisponível";
+            EmptyLyricsText = "O serviço de letras não respondeu. Toque a música de novo para tentar outra vez.";
         }
     }
 

@@ -413,6 +413,10 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         return best is null ? null : _youTubeVersions.Save(track.Id, best);
     }
 
+    /// <summary>What YouTube calls a song from another service, once it has been looked up.</summary>
+    public (string Title, string Artist)? FindYouTubeName(string trackId) =>
+        _youTubeVersions.Find(trackId) is { } version ? (version.Title, version.Artist) : null;
+
     private static string Describe(string title, string artist) => $"{title} — {artist}";
 
     /// <summary>Suggestions leave out sped-up and slowed-down versions, unless that is what the user is listening to.</summary>

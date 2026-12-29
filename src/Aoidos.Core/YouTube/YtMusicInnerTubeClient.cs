@@ -522,6 +522,12 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         var root = doc.RootElement;
         var tracks = ExtractTracksFromBrowse(root);
+        if (ParseTopResult(root) is { } top)
+        {
+            tracks.RemoveAll(t => t.Id == top.Id);
+            tracks.Insert(0, top);
+        }
+
         var playlists = new List<Playlist>();
         var seenPl = new HashSet<string>(StringComparer.Ordinal);
 
@@ -775,6 +781,19 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
     private static readonly HashSet<string> ResultKinds = new(StringComparer.OrdinalIgnoreCase) { "Música", "Vídeo", "Song", "Video" };
 
+    /// <summary>The best result comes in a card of its own and is left out of the list below it.</summary>
+    private Track? ParseTopResult(JsonElement root)
+    {
+        if (FindFirstElementByKey(root, "musicCardShelfRenderer") is not { ValueKind: JsonValueKind.Object } card ||
+            !card.TryGetProperty("title", out var titleEl) ||
+            ExtractText(titleEl) is not { } title ||
+            FindFirstStringByKey(titleEl, "videoId") is not { Length: > 0 } videoId) // artists and albums have none
+            return null;
+
+        var subtitle = card.TryGetProperty("subtitle", out var sub) ? ExtractText(sub) : null;
+        return MakeTrack(videoId, title, subtitle ?? "YouTube Music", null, null, card);
+    }
+
     private Track? ParseTrackFromResponsiveItem(JsonElement obj)
     {
         string? videoId = null;
@@ -789,7 +808,17 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (string.IsNullOrWhiteSpace(title))
             return null;
 
-        var metaRaw = ExtractFlexColumnText(obj, 1) ?? "YouTube Music";
+        return MakeTrack(
+            videoId,
+            title,
+            ExtractFlexColumnText(obj, 1) ?? "YouTube Music",
+            ExtractFlexColumnText(obj, 2),
+            ExtractFixedColumnText(obj, 0),
+            obj);
+    }
+
+    private static Track MakeTrack(string videoId, string title, string metaRaw, string? albumColumn, string? durationColumn, JsonElement obj)
+    {
         var parts = metaRaw.Split("•", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
         // Mixed search results start with the kind of result: "Música • Artista • Álbum"
@@ -798,12 +827,12 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         var artist = parts.Length > 0 ? parts[0] : "YouTube Music";
 
         var candidateAlbum = parts.Skip(1).FirstOrDefault(p => !IsNoiseMetadata(p))
-                             ?? ExtractFlexColumnText(obj, 2);
+                             ?? albumColumn;
         var album = !string.IsNullOrWhiteSpace(candidateAlbum) && !IsNoiseMetadata(candidateAlbum)
             ? candidateAlbum
             : "Single";
 
-        var durationText = ExtractFixedColumnText(obj, 0)
+        var durationText = durationColumn
                            ?? parts.FirstOrDefault(p => p.Contains(':'));
         var duration = ParseDuration(durationText);
 

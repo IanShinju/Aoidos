@@ -42,7 +42,7 @@ public partial class App : Application
             var prefsStore = new LocalPreferencesStore();
             var preferences = prefsStore.Load();
             var router = new MusicProviderRouter(preferences, prefsStore);
-            var lyrics = new LrcLibLyricsProvider();
+            var lyrics = new LrcLibLyricsProvider(router.FindYouTubeName);
             var audio = new YouTubeAudioEngine((track, skipYt, ct) =>
                 router.ResolvePlaybackFallbackAsync(track, skipYt, ct));
             var queue = new PlaybackQueueManager(
