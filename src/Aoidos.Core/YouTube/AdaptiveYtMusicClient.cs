@@ -5,21 +5,19 @@ using Aoidos.Core.Services;
 namespace Aoidos.Core.YouTube;
 
 /// <summary>
-/// Seamless facade: routes to real YouTube Music InnerTube API when the user has connected their account,
-/// and falls back gracefully to curated offline mock data when disconnected.
+/// YouTube Music with the user's account when there is one. Signed out, search, radios, playlists and a general home
+/// feed still work; only what belongs to an account comes back empty.
 /// </summary>
 public sealed class AdaptiveYtMusicClient : IYtMusicClient, IDisposable
 {
     private readonly LocalSessionStore _sessionStore;
     private readonly YtMusicInnerTubeClient _liveClient;
-    private readonly MockYtMusicClient _mockClient;
 
     public AdaptiveYtMusicClient()
     {
         _sessionStore = new LocalSessionStore();
         var saved = _sessionStore.Load();
         _liveClient = new YtMusicInnerTubeClient(saved, _sessionStore);
-        _mockClient = new MockYtMusicClient();
     }
 
     public bool IsConnected => _liveClient.IsConnected;
@@ -43,6 +41,10 @@ public sealed class AdaptiveYtMusicClient : IYtMusicClient, IDisposable
             SessionExpiredOnStartup = false;
             return true;
         }
+
+        // YouTube being down says nothing about the account, so it stays connected
+        if (check.Unreachable)
+            return false;
 
         // Session was rotated/expired by Google — fall back cleanly instead of showing logged-out charts
         SessionExpiredOnStartup = true;
@@ -79,47 +81,45 @@ public sealed class AdaptiveYtMusicClient : IYtMusicClient, IDisposable
         _liveClient.SetSession(null);
     }
 
-    private IYtMusicClient Active => _liveClient.IsConnected ? _liveClient : _mockClient;
-
     public Task<IReadOnlyList<HomeSection>> GetHomeFeedAsync(string? moodFilter = null, CancellationToken ct = default) =>
-        Active.GetHomeFeedAsync(moodFilter, ct);
+        _liveClient.GetHomeFeedAsync(moodFilter, ct);
 
-    public bool HasMoreHomeSections => _liveClient.IsConnected && _liveClient.HasMoreHomeSections;
+    public bool HasMoreHomeSections => _liveClient.HasMoreHomeSections;
 
     public Task<IReadOnlyList<HomeSection>> GetMoreHomeSectionsAsync(CancellationToken ct = default) =>
         _liveClient.GetMoreHomeSectionsAsync(ct);
 
     public Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default) =>
-        Active.GetUserPlaylistsAsync(ct);
+        _liveClient.GetUserPlaylistsAsync(ct);
 
     public Task<Playlist?> GetPlaylistByIdAsync(string playlistId, CancellationToken ct = default) =>
-        Active.GetPlaylistByIdAsync(playlistId, ct);
+        _liveClient.GetPlaylistByIdAsync(playlistId, ct);
 
     public Task<IReadOnlyList<Track>> GetMostPlayedAsync(CancellationToken ct = default) =>
-        Active.GetMostPlayedAsync(ct);
+        _liveClient.GetMostPlayedAsync(ct);
 
     public Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default) =>
-        Active.GetLikedTracksAsync(ct);
+        _liveClient.GetLikedTracksAsync(ct);
 
     public Task<IReadOnlyList<Track>> GetHistoryTracksAsync(CancellationToken ct = default) =>
-        Active.GetHistoryTracksAsync(ct);
+        _liveClient.GetHistoryTracksAsync(ct);
 
     public Task<SearchResult> SearchAsync(string query, CancellationToken ct = default) =>
-        Active.SearchAsync(query, ct);
+        _liveClient.SearchAsync(query, ct);
 
     public Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default) =>
-        Active.GetUpNextRadioAsync(seedTrack, ct);
+        _liveClient.GetUpNextRadioAsync(seedTrack, ct);
 
     /// <summary>Catalog songs only, without user uploads. Works signed out too.</summary>
     public Task<IReadOnlyList<Track>> SearchSongsAsync(string query, CancellationToken ct = default) =>
         _liveClient.SearchSongsAsync(query, ct);
 
-    /// <summary>A longer radio from the signed-in account; empty when signed out.</summary>
+    /// <summary>A radio with as many songs as asked, up to 50.</summary>
     public Task<IReadOnlyList<Track>> GetRadioAsync(Track seedTrack, int maxTracks, CancellationToken ct = default) =>
         _liveClient.GetRadioAsync(seedTrack, maxTracks, ct);
 
     public Task<bool> ToggleLikeAsync(string trackId, CancellationToken ct = default) =>
-        Active.ToggleLikeAsync(trackId, ct);
+        _liveClient.ToggleLikeAsync(trackId, ct);
 
     public void Dispose() => _liveClient.Dispose();
 }

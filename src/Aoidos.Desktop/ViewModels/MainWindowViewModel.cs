@@ -5,6 +5,8 @@ using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
 using Aoidos.Core.Providers;
 using Aoidos.Core.Services;
+using Aoidos.Core.Spotify;
+using Aoidos.Core.YouTube;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -104,6 +106,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _playHistoryRecorder = new PlayHistoryRecorder(engine, router.PlayHistory, () => _preferences.SavePlayHistory);
         _savePlayHistory = preferences.SavePlayHistory;
         _autoFlow = preferences.AutoFlow;
+        AudioOutput = new AudioOutputViewModel(engine, preferences, prefsStore);
 
         _currentEntry = new NavEntry("Home", HomeViewModel, null);
         _currentViewModel = HomeViewModel;
@@ -117,6 +120,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public PlayerBarViewModel PlayerBar { get; }
     public LyricsPanelViewModel LyricsPanel { get; }
     public EqualizerViewModel Equalizer { get; }
+    public AudioOutputViewModel AudioOutput { get; }
     public HomeViewModel HomeViewModel { get; }
     public TopPlayedViewModel TopPlayedViewModel { get; }
     public LibraryViewModel LibraryViewModel { get; }
@@ -287,7 +291,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string _cookieInput = string.Empty;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConnectSpotifyCommand))]
     private bool _isConnecting;
+
+    /// <summary>The songs of the Spotify playlists are being copied to this PC.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConnectSpotifyCommand))]
+    private bool _isSpotifySyncing;
 
     [ObservableProperty]
     private string? _connectStatusMessage;
@@ -421,10 +431,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         try
         {
-            await Task.WhenAll(
-                _router.YouTube.ValidateSavedSessionOnStartupAsync(),
-                _router.Spotify.ValidateSavedSessionOnStartupAsync());
+            await _router.YouTube.ValidateSavedSessionOnStartupAsync();
             await ReloadAllCatalogAsync(autoStartQueue: false);
+            _ = ResumeSpotifySyncAsync();
         }
         finally
         {
@@ -545,11 +554,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         AccountStatusText = _router.ActiveSourceBadge;
         YouTubeAccountSubtitle = _router.YouTube.IsConnected
             ? $"Conectado · {_router.YouTube.AccountDisplayName}"
-            : "Conecte com sua conta Google";
-        SpotifyAccountSubtitle = _router.Spotify.IsConnected
-            ? $"Conectado · {_router.Spotify.AccountDisplayName}"
-            : "Playlists, curtidas e mais ouvidas";
+            : "Entre para baixar e tocar as músicas";
+        SpotifyAccountSubtitle = DescribeSpotify();
         LocalSourceSubtitle = _router.Local.Subtitle;
+    }
+
+    private string DescribeSpotify()
+    {
+        var spotify = _router.Spotify;
+        if (!spotify.IsConnected)
+            return "Para trazer suas playlists e curtidas";
+        if (spotify.LastSyncedAt is not { } syncedAt)
+            return "Clique em Atualizar para trazer suas listas";
+
+        var when = syncedAt.ToLocalTime();
+        var day = (DateTime.Today - when.Date).Days switch
+        {
+            0 => "hoje",
+            1 => "ontem",
+            _ => $"em {when:dd/MM}"
+        };
+        return $"{spotify.AccountDisplayName} · atualizado {day} às {when:HH:mm}";
     }
 
     [RelayCommand]
@@ -565,6 +590,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         IsEqualizerModalOpen = false;
         IsCreatePlaylistModalOpen = false;
         RefreshPlayHistoryLabels();
+        if (!IsSpotifySyncing)
+            SyncAccountLabels();
+        _ = AudioOutput.RefreshAsync();
         IsConnectModalOpen = true;
     }
 
@@ -687,61 +715,70 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ToggleSpotifyConnectForm() => _ = ConnectSpotifyAsync();
 
-    [RelayCommand]
+    /// <summary>
+    /// Opens the Spotify window, reads the library and closes it. The same button updates the lists later on:
+    /// nothing is read from Spotify unless the user asks for it here.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanConnectSpotify))]
     private async Task ConnectSpotifyAsync()
     {
-        if (IsConnecting)
+        if (!CanConnectSpotify)
             return;
 
         var helperPath = FindAuthHelperExecutable();
-        if (helperPath is null)
+        var browserPath = helperPath is null ? SignInBrowser.Find() : null;
+        if (helperPath is null && browserPath is null)
         {
             HasConnectError = true;
-            ConnectStatusMessage = "Helper de login não encontrado junto ao Aoidos.exe.";
+            ConnectStatusMessage = "Para entrar no Spotify, instale o Chrome, Chromium, Brave ou Edge.";
             return;
         }
 
+        var isUpdate = IsSpotifyConnected;
         IsConnecting = true;
         HasConnectError = false;
-        ConnectStatusMessage = "Aguardando login na janela do Spotify...";
+        ConnectStatusMessage = isUpdate ? "Abrindo o Spotify para atualizar suas listas..." : "Aguardando login na janela do Spotify...";
 
         try
         {
-            using var proc = Process.Start(new ProcessStartInfo
+            var signedIn = browserPath is not null
+                ? await SpotifyBrowserSignIn.SignInAsync(browserPath)
+                : await RunSignInHelperAsync(helperPath!, "--spotify");
+            if (!signedIn)
             {
-                FileName = helperPath,
-                Arguments = "--spotify",
-                UseShellExecute = true
-            });
-
-            if (proc is null)
-            {
-                HasConnectError = true;
-                ConnectStatusMessage = "Não foi possível abrir a janela de login do Spotify.";
+                ConnectStatusMessage = isUpdate ? "Atualização cancelada. Suas listas continuam como estavam." : "Login do Spotify cancelado.";
                 return;
             }
 
-            await proc.WaitForExitAsync();
-            if (proc.ExitCode != 0)
-            {
-                ConnectStatusMessage = "Login do Spotify cancelado.";
-                return;
-            }
-
-            var result = await _router.Spotify.ReloadSavedSessionAsync();
+            var result = _router.Spotify.ReloadSavedSession();
             if (!result.Success)
             {
                 HasConnectError = true;
-                ConnectStatusMessage = result.ErrorMessage ?? "Não foi possível validar a sessão do Spotify.";
+                ConnectStatusMessage = result.ErrorMessage;
                 return;
             }
 
-            _router.ForgetHomeFeed("spotify");
+            ConnectStatusMessage = "Lendo suas playlists e curtidas...";
+            if (!await _router.Spotify.SyncAsync())
+            {
+                HasConnectError = true;
+                ConnectStatusMessage = "O Spotify não respondeu. Tente atualizar de novo daqui a pouco.";
+                SyncAccountLabels();
+                return;
+            }
+
+            if (!isUpdate)
+                _router.ForgetHomeFeed("spotify");
             _router.SelectSource("unified");
-            ConnectStatusMessage = $"Spotify conectado ({result.DisplayName}) · Hub Unificado ativo!";
             await ReloadAllCatalogAsync(autoStartQueue: false);
-            NavigateHome();
-            IsConnectModalOpen = false;
+            _ = SyncSpotifyTracksAsync();
+
+            ConnectStatusMessage = isUpdate ? "Listas do Spotify atualizadas." : $"Spotify conectado ({result.DisplayName}).";
+            if (!isUpdate)
+            {
+                NavigateHome();
+                IsConnectModalOpen = false;
+            }
         }
         catch (Exception ex)
         {
@@ -751,6 +788,43 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         finally
         {
             IsConnecting = false;
+        }
+    }
+
+    private bool CanConnectSpotify => !IsConnecting && !IsSpotifySyncing;
+
+    /// <summary>The app was closed before every playlist was copied, or was updated from a version that did not copy them.</summary>
+    private async Task ResumeSpotifySyncAsync()
+    {
+        if (!_router.Spotify.CanResumeSync)
+            return;
+
+        if (_router.Spotify.LastSyncedAt is null)
+        {
+            if (!await _router.Spotify.SyncAsync())
+                return;
+            await ReloadAllCatalogAsync(autoStartQueue: false);
+        }
+
+        await SyncSpotifyTracksAsync();
+    }
+
+    private async Task SyncSpotifyTracksAsync()
+    {
+        IsSpotifySyncing = true;
+        try
+        {
+            await _router.Spotify.SyncPlaylistTracksAsync(new Progress<(int Done, int Total)>(p =>
+            {
+                if (IsSpotifySyncing)
+                    SpotifyAccountSubtitle = $"Guardando playlists neste PC · {p.Done} de {p.Total}";
+            }));
+        }
+        finally
+        {
+            IsSpotifySyncing = false;
+            SyncAccountLabels();
+            Aoidos.Core.Services.MemoryTrimmer.ScheduleTrim(1800);
         }
     }
 
@@ -795,10 +869,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task SignInWithGoogleAsync()
     {
         var helperPath = FindAuthHelperExecutable();
-        if (helperPath is null)
+        var browserPath = helperPath is null ? SignInBrowser.Find() : null;
+        if (helperPath is null && browserPath is null)
         {
             HasConnectError = true;
-            ConnectStatusMessage = "Helper de login não encontrado. Use o modo manual abaixo.";
+            ConnectStatusMessage = "Para entrar, instale o Chrome, Chromium, Brave ou Edge. Ou use o modo manual abaixo.";
             ShowManualCookieInput = true;
             return;
         }
@@ -809,21 +884,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         try
         {
-            using var proc = Process.Start(new ProcessStartInfo
-            {
-                FileName = helperPath,
-                UseShellExecute = true
-            });
-
-            if (proc is null)
-            {
-                HasConnectError = true;
-                ConnectStatusMessage = "Não foi possível abrir a janela de login.";
-                return;
-            }
-
-            await proc.WaitForExitAsync();
-            if (proc.ExitCode != 0)
+            var signedIn = browserPath is not null
+                ? await YouTubeBrowserSignIn.SignInAsync(browserPath)
+                : await RunSignInHelperAsync(helperPath!);
+            if (!signedIn)
             {
                 ConnectStatusMessage = "Login cancelado.";
                 return;
@@ -853,6 +917,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             IsConnecting = false;
         }
+    }
+
+    private static async Task<bool> RunSignInHelperAsync(string helperPath, string arguments = "")
+    {
+        using var proc = Process.Start(new ProcessStartInfo { FileName = helperPath, Arguments = arguments, UseShellExecute = true })
+            ?? throw new InvalidOperationException("a janela não abriu");
+        await proc.WaitForExitAsync();
+        return proc.ExitCode == 0;
     }
 
     [RelayCommand]

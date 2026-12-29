@@ -75,12 +75,12 @@
                      Foreground="{DynamicResource BrushTextMuted}"
                      TextTrimming="CharacterEllipsis" />
 
-          <!-- Where the sound comes from. The row keeps its height while a song loads, so the title does not jump -->
+          <!-- Where the sound comes from, or what is keeping it from playing. The row keeps its height while a song loads, so the title does not jump -->
           <Panel Height="14" IsVisible="{Binding HasTrack}">
             <Grid ColumnDefinitions="Auto,*"
                   HorizontalAlignment="Left"
                   Background="Transparent"
-                  IsVisible="{Binding HasSource}"
+                  IsVisible="{Binding ShowSource}"
                   ToolTip.Tip="{Binding SourceTooltip}">
               <Panel Margin="0,0,5,0" VerticalAlignment="Center">
                 <PathIcon Data="{StaticResource IconSourceYouTube}" Width="11" Height="11" Foreground="{DynamicResource BrushSourceYouTube}" IsVisible="{Binding IsFromYouTube}" />
@@ -94,6 +94,12 @@
                          VerticalAlignment="Center"
                          TextTrimming="CharacterEllipsis" />
             </Grid>
+            <TextBlock Text="{Binding AudioStatusText}"
+                       FontSize="10.5"
+                       Foreground="{DynamicResource BrushAccent}"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding AudioStatusText}" />
           </Panel>
         </StackPanel>
 
@@ -321,7 +327,7 @@
                 BorderThickness="1"
                 Padding="8,0"
                 Margin="2,0,0,0"
-                ToolTip.Tip="{Binding StatusPillTooltip}">
+                ToolTip.Tip="{Binding MemoryTooltip}">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Ellipse Width="5" Height="5" Fill="{DynamicResource BrushSuccess}" VerticalAlignment="Center" />
             <TextBlock Text="{Binding MemoryUsageLabel}"
@@ -329,13 +335,6 @@
                        FontWeight="Medium"
                        Foreground="{DynamicResource BrushTextSecondary}"
                        VerticalAlignment="Center" />
-            <TextBlock Text="{Binding AudioStatusText}"
-                       FontSize="10.5"
-                       Foreground="{DynamicResource BrushAccent}"
-                       VerticalAlignment="Center"
-                       MaxWidth="140"
-                       TextTrimming="CharacterEllipsis"
-                       IsVisible="{Binding AudioStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
         </Border>
       </StackPanel>

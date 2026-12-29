@@ -1,3 +1,4 @@
+using Aoidos.Audio.Engines;
 using NAudio.Wave;
 
 namespace Aoidos.Audio.Dsp;
@@ -6,9 +7,14 @@ public static class AudioFile
 {
     private static readonly int[] CommonBitrates = [48, 64, 96, 128, 160, 192, 256, 320];
 
+    /// <summary>Needed once before <see cref="Open"/>. Windows already has everything; other systems use ffmpeg.</summary>
+    public static Task PrepareAsync(Action<string>? onStatus, CancellationToken ct) =>
+        OperatingSystem.IsWindows() ? Task.CompletedTask : MediaTools.EnsureFfmpegAsync(onStatus, ct);
+
     /// <summary>Decodes to floating point, which keeps the peaks that 16-bit samples would cut off.</summary>
-    public static MediaFoundationReader Open(string filePath) =>
-        new(filePath, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true });
+    public static WaveStream Open(string filePath) => OperatingSystem.IsWindows()
+        ? new WindowsAudioReader(filePath)
+        : new FfmpegReader(filePath, MediaTools.FfmpegPath ?? throw new InvalidOperationException("ffmpeg não preparado"));
 
     /// <summary>The real format and bitrate of a file, such as "AAC 256k".</summary>
     public static string DescribeQuality(string filePath, TimeSpan duration)

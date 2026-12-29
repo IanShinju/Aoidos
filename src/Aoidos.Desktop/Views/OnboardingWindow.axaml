@@ -129,7 +129,7 @@
                           Margin="0,0,12,0" />
                 <StackPanel Grid.Column="1" Spacing="2">
                   <TextBlock Text="100% gratuito e local" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-                  <TextBlock Text="Suas sessões ficam criptografadas apenas no seu PC. Zero telemetria." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+                  <TextBlock Text="Suas sessões ficam guardadas só no seu PC. Zero telemetria." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
             </Border>
@@ -143,7 +143,7 @@
                        FontSize="22"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource BrushTextPrimary}" />
-            <TextBlock Text="Faça login em 1 clique no YouTube Music, no Spotify ou nos dois para puxar suas playlists e recomendações. Se preferir, pode pular e usar busca livre."
+            <TextBlock Text="Para baixar e tocar as músicas, entre com sua conta do YouTube Music: o som vem de lá, inclusive o das músicas do Spotify. O Spotify traz suas playlists e curtidas. Sem conta, dá para buscar e tocar os arquivos do seu PC."
                        FontSize="12.5"
                        LineHeight="19"
                        Foreground="{DynamicResource BrushTextSecondary}"

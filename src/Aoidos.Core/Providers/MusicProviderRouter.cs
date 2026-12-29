@@ -93,6 +93,8 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
                 if (YouTube.IsConnected) parts.Add("YT");
                 if (Spotify.IsConnected) parts.Add("Spotify");
                 if (_prefs.LocalMusicFolders.Count > 0) parts.Add("Local");
+                if (Spotify.IsConnected && Spotify.LastSyncedAt is null)
+                    return "Atualizar Spotify";
                 return parts.Count switch
                 {
                     0 => "Hub · Conectar",
@@ -283,7 +285,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
             {
                 var ytPlaylist = await YouTube.GetPlaylistByIdAsync(ytListId, ct).ConfigureAwait(false);
                 if (ytPlaylist is null || ytPlaylist.Tracks.Count == 0)
-                    return new PlaylistImportResult(false, null, "Não foi possível ler essa playlist do YouTube. Conecte sua conta YouTube Music ou verifique o link.");
+                    return new PlaylistImportResult(false, null, "Não foi possível ler essa playlist do YouTube. Verifique o link ou, se ela for privada, conecte sua conta.");
 
                 var title = !string.IsNullOrWhiteSpace(trimmedName) ? trimmedName : ytPlaylist.Title;
                 var mergedTracks = MergeTrackLists(ytPlaylist.Tracks, extraTracks);
@@ -391,10 +393,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         {
             () => YouTube.SearchSongsAsync($"{firstArtist} {track.Title}", ct),
             () => YouTube.SearchSongsAsync($"{track.Title} {track.Artist} {track.Album}", ct),
-            // Signed out, this one would search the built-in demo catalog
-            async () => YouTube.IsConnected
-                ? (await YouTube.SearchAsync($"{firstArtist} {track.Title}", ct).ConfigureAwait(false)).Tracks
-                : []
+            async () => (await YouTube.SearchAsync($"{firstArtist} {track.Title}", ct).ConfigureAwait(false)).Tracks
         };
 
         var results = new List<Track>();
@@ -422,13 +421,8 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
 
     private IYtMusicClient ActiveSingle => _providers.TryGetValue(_prefs.ActiveSourceId, out var p) ? p : YouTube;
 
-    /// <summary>
-    /// YouTube falls back to a built-in demo catalog when signed out. That demo is only meant for a first look:
-    /// once Spotify or a local folder is in use, it must not be mixed with the user's real music.
-    /// </summary>
-    private bool UseYouTube => YouTube.IsConnected || (!Spotify.IsConnected && _prefs.LocalMusicFolders.Count == 0);
-
-    public bool HasMoreHomeSections => YouTube.HasMoreHomeSections;
+    // Without an account, YouTube's general feed is only shown when there is nothing of the user's own
+    public bool HasMoreHomeSections => (YouTube.IsConnected || !Spotify.IsConnected) && YouTube.HasMoreHomeSections;
 
     /// <summary>Home feed from memory or disk, without any network request. Empty on the very first run.</summary>
     public IReadOnlyList<HomeSection> GetCachedHomeFeed()
@@ -474,7 +468,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
             var spTask = Spotify.IsConnected ? TryFetchHomeAsync(Spotify, moodFilter, ct) : EmptyHome;
             var offlineTask = YouTube.IsConnected || Spotify.IsConnected
                 ? EmptyHome
-                : TryFetchHomeAsync(UseYouTube ? YouTube : Local, moodFilter, ct);
+                : FetchHomeWithoutAccountsAsync(moodFilter, ct);
             await Task.WhenAll(ytTask, spTask, offlineTask).ConfigureAwait(false);
 
             lock (_homeLock)
@@ -494,6 +488,8 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
                 }
 
                 _offlineHome = offlineTask.Result;
+                if (!YouTube.IsConnected)
+                    _youTubeExtraHome = [];
             }
 
             return GetCachedHomeFeed();
@@ -520,6 +516,15 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         {
             _homeGate.Release();
         }
+    }
+
+    private async Task<IReadOnlyList<HomeSection>> FetchHomeWithoutAccountsAsync(string? moodFilter, CancellationToken ct)
+    {
+        if (_prefs.LocalMusicFolders.Count > 0)
+            return await TryFetchHomeAsync(Local, moodFilter, ct).ConfigureAwait(false);
+
+        var popular = await TryFetchHomeAsync(YouTube, moodFilter, ct).ConfigureAwait(false);
+        return popular.Any(s => s.HasContent) ? popular : await TryFetchHomeAsync(Audius, moodFilter, ct).ConfigureAwait(false);
     }
 
     private static async Task<IReadOnlyList<HomeSection>> TryFetchHomeAsync(IYtMusicClient client, string? moodFilter, CancellationToken ct)
@@ -559,7 +564,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
 
         if (!YouTube.IsConnected && !Spotify.IsConnected)
         {
-            var offline = _offlineHome.Where(s => s.HasContent).ToList();
+            var offline = _offlineHome.Concat(_youTubeExtraHome).Where(s => s.HasContent).ToList();
             if (customSection.HasContent)
                 offline.Insert(Math.Min(1, offline.Count), customSection);
             if (personalSection.HasContent)
@@ -650,8 +655,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
     /// </summary>
     private List<Playlist> BuildPersonalPlaylists()
     {
-        // Without YouTube Music they would never be renewed
-        var generated = YouTube.IsConnected ? GeneratedPlaylists.Current.All() : [];
+        var generated = GeneratedPlaylists.Current.All();
         var momentId = MomentIdPrefix + PlayHistory.CurrentPeriod.ToString().ToLowerInvariant();
         var local = new[] { BuildPersonalPlaylist(momentId), BuildPersonalPlaylist(ForgottenId) }
             .Where(p => p.TrackCount >= MinPersonalTracks);
@@ -709,7 +713,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
             return ApplySavedPlaylistOrder(merged);
         }
 
-        var ytTask = UseYouTube
+        var ytTask = YouTube.IsConnected
             ? YouTube.GetUserPlaylistsAsync(ct)
             : Task.FromResult<IReadOnlyList<Playlist>>(Array.Empty<Playlist>());
         var spTask = Spotify.IsConnected
@@ -816,7 +820,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (!IsUnifiedMode)
             return ApplyLikedState(await ActiveSingle.GetMostPlayedAsync(ct).ConfigureAwait(false));
 
-        var ytTask = UseYouTube ? YouTube.GetMostPlayedAsync(ct) : NoTracks;
+        var ytTask = YouTube.IsConnected ? YouTube.GetMostPlayedAsync(ct) : NoTracks;
         var spTask = Spotify.IsConnected
             ? Spotify.GetMostPlayedAsync(ct)
             : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
@@ -837,7 +841,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         }
         else
         {
-            var ytTask = UseYouTube ? YouTube.GetLikedTracksAsync(ct) : NoTracks;
+            var ytTask = YouTube.IsConnected ? YouTube.GetLikedTracksAsync(ct) : NoTracks;
             var spTask = Spotify.IsConnected
                 ? Spotify.GetLikedTracksAsync(ct)
                 : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
@@ -949,7 +953,7 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (!IsUnifiedMode)
             return await ActiveSingle.GetHistoryTracksAsync(ct).ConfigureAwait(false);
 
-        var ytTask = UseYouTube ? YouTube.GetHistoryTracksAsync(ct) : NoTracks;
+        var ytTask = YouTube.IsConnected ? YouTube.GetHistoryTracksAsync(ct) : NoTracks;
         var spTask = Spotify.IsConnected
             ? Spotify.GetHistoryTracksAsync(ct)
             : Task.FromResult<IReadOnlyList<Track>>(Array.Empty<Track>());
@@ -964,34 +968,68 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         if (!IsUnifiedMode)
             return await ActiveSingle.SearchAsync(query, ct).ConfigureAwait(false);
 
-        var ytTask = UseYouTube
-            ? YouTube.SearchAsync(query, ct)
-            : Task.FromResult(new SearchResult(query, null, Array.Empty<Track>(), Array.Empty<Playlist>()));
-        var spTask = Spotify.IsConnected
-            ? Spotify.SearchAsync(query, ct)
-            : Task.FromResult(new SearchResult(query, null, Array.Empty<Track>(), Array.Empty<Playlist>()));
+        var ytTask = SearchYouTubeAsync(query, ct);
+        var spTask = Spotify.SearchAsync(query, ct);
+        var localTask = _prefs.LocalMusicFolders.Count > 0
+            ? Local.SearchAsync(query, ct)
+            : Task.FromResult(EmptyResult(query));
 
-        await Task.WhenAll(ytTask, spTask).ConfigureAwait(false);
+        await Task.WhenAll(ytTask, spTask, localTask).ConfigureAwait(false);
 
-        var tracks = InterleaveDeduplicated(ytTask.Result.Tracks, spTask.Result.Tracks, 24);
-        var playlists = InterleavePlaylists(Array.Empty<Playlist>(), ytTask.Result.Playlists, spTask.Result.Playlists, 12);
+        // Audius has far fewer songs, so it only steps in when YouTube has nothing to offer
+        var online = ytTask.Result.Tracks.Count > 0 ? ytTask.Result : await Audius.SearchAsync(query, ct).ConfigureAwait(false);
+        var owned = MergeTrackLists(localTask.Result.Tracks, spTask.Result.Tracks);
+
+        var tracks = InterleaveDeduplicated(online.Tracks, owned, 24);
+        var playlists = InterleavePlaylists(localTask.Result.Playlists, online.Playlists, spTask.Result.Playlists, 12);
         return new SearchResult(query, tracks.FirstOrDefault(), tracks, playlists);
     }
+
+    private async Task<SearchResult> SearchYouTubeAsync(string query, CancellationToken ct)
+    {
+        try
+        {
+            if (YouTube.IsConnected)
+                return await YouTube.SearchAsync(query, ct).ConfigureAwait(false);
+
+            // The general search tends to leave the original recordings out for visitors
+            var songsTask = YouTube.SearchSongsAsync(query, ct);
+            var generalTask = YouTube.SearchAsync(query, ct);
+            await Task.WhenAll(songsTask, generalTask).ConfigureAwait(false);
+            var tracks = MergeTrackLists(songsTask.Result, generalTask.Result.Tracks);
+            return generalTask.Result with { TopTrack = tracks.FirstOrDefault(), Tracks = tracks };
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return EmptyResult(query);
+        }
+    }
+
+    private static SearchResult EmptyResult(string query) => new(query, null, [], []);
 
     public async Task<IReadOnlyList<Track>> GetUpNextRadioAsync(Track seedTrack, CancellationToken ct = default)
     {
         if (!IsUnifiedMode && ActiveSourceId is "local" or "audius")
             return await ActiveSingle.GetUpNextRadioAsync(seedTrack, ct).ConfigureAwait(false);
 
-        var effectiveSeed = await FindYouTubeVersionAsync(seedTrack, ct).ConfigureAwait(false) ?? seedTrack;
+        IReadOnlyList<Track> radio = [];
+        try
+        {
+            var effectiveSeed = await FindYouTubeVersionAsync(seedTrack, ct).ConfigureAwait(false);
+            if (effectiveSeed is not null)
+                radio = await YouTube.GetUpNextRadioAsync(effectiveSeed, ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { }
 
-        var ytRadio = UseYouTube
-            ? await YouTube.GetUpNextRadioAsync(effectiveSeed, ct).ConfigureAwait(false)
-            : [];
+        if (radio.Count > 0)
+            return WithoutAltered(seedTrack, radio);
 
-        // Without a radio, Audius would only offer random songs, so it is left for when there is no YouTube account
-        if (ytRadio.Count > 0 || YouTube.IsConnected)
-            return WithoutAltered(seedTrack, ytRadio);
+        // Without a radio, the user's own files go on playing. Audius only has unrelated songs to offer,
+        // so it is left for when there is nothing of the user's.
+        if (_prefs.LocalMusicFolders.Count > 0)
+            return await Local.GetUpNextRadioAsync(seedTrack, ct).ConfigureAwait(false);
+        if (YouTube.IsConnected || Spotify.IsConnected)
+            return [];
 
         return await Audius.GetUpNextRadioAsync(seedTrack, ct).ConfigureAwait(false);
     }
@@ -1024,13 +1062,10 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
 
     /// <summary>
     /// Makes today's mixes and this week's discoveries if they are not ready yet. Returns whether Home has something new to show.
-    /// Needs YouTube Music, whose radios supply the new songs.
+    /// The new songs come from YouTube Music radios, which do not need an account.
     /// </summary>
     public async Task<bool> RefreshGeneratedPlaylistsAsync(CancellationToken ct = default)
     {
-        if (!YouTube.IsConnected)
-            return false;
-
         try
         {
             return await GeneratedPlaylists.RefreshAsync(GetKnownMusicAsync, GetRadioForAsync, ct).ConfigureAwait(false);

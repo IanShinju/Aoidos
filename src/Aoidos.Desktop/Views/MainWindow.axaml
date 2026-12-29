@@ -308,8 +308,15 @@
                       FontSize="12"
                       Content="Conectar"
                       Command="{Binding ConnectSpotifyCommand}"
-                      IsEnabled="{Binding !IsConnecting}"
                       IsVisible="{Binding !IsSpotifyConnected}" />
+              <Button Classes="ghost-pill"
+                      Height="30"
+                      Padding="12,0"
+                      FontSize="12"
+                      Content="Atualizar"
+                      ToolTip.Tip="Abre o Spotify por alguns segundos para ler suas listas de novo"
+                      Command="{Binding ConnectSpotifyCommand}"
+                      IsVisible="{Binding IsSpotifyConnected}" />
               <Button Classes="text-link"
                       FontSize="12"
                       Content="Sair"
@@ -343,6 +350,26 @@
           <Border Height="1" Background="{DynamicResource BrushBorderSubtle}" />
 
           <!-- Preferences Toggles -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Saída de áudio" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+              <TextBlock Text="Por onde a música toca" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" />
+            </StackPanel>
+            <ComboBox Grid.Column="1"
+                      Width="230"
+                      FontSize="12"
+                      ItemsSource="{Binding AudioOutput.Options}"
+                      SelectedItem="{Binding AudioOutput.Selected, Mode=TwoWay}"
+                      ToolTip.Tip="{Binding AudioOutput.Selected.Name}"
+                      VerticalAlignment="Center">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:AudioOutputOption">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
               <TextBlock Text="Modo economia" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />

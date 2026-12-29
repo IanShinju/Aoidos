@@ -14,16 +14,16 @@ namespace Aoidos.Audio.Engines;
 /// </summary>
 public sealed class YtDlpStreamResolver
 {
-    private const string OfficialDownloadUrl =
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
     private const long MaxCacheBytes = 1500L * 1024 * 1024; // 1.5 GB smart LRU cap
 
     private readonly LocalSessionStore _sessionStore = new();
     private readonly ConcurrentDictionary<string, Task<string>> _inFlight = new();
-    private readonly SemaphoreSlim _toolLock = new(1, 1);
-    private readonly string _toolsDir;
     private readonly string _cacheDir;
     private readonly string _tempDir;
+
+    // Set when YouTube refuses or does not answer: insisting with every song of the queue would only make it last longer
+    private sealed record Pause(string Reason, DateTime Until);
+    private volatile Pause? _pause;
 
     public YtDlpStreamResolver()
     {
@@ -31,16 +31,17 @@ public sealed class YtDlpStreamResolver
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Aoidos");
 
-        _toolsDir = Path.Combine(appData, "tools");
         _cacheDir = Path.Combine(appData, "cache", "audio");
         _tempDir = Path.Combine(Path.GetTempPath(), "AoidosAudio");
 
-        Directory.CreateDirectory(_toolsDir);
         Directory.CreateDirectory(_cacheDir);
         Directory.CreateDirectory(_tempDir);
     }
 
     public string CacheDirectory => _cacheDir;
+
+    /// <summary>Songs are only downloaded from YouTube with the user's own account.</summary>
+    public bool CanDownload => _sessionStore.Load() is { IsValid: true };
 
     public static string SanitizeCacheKey(string rawId)
     {
@@ -126,6 +127,9 @@ public sealed class YtDlpStreamResolver
         if (cached is not null)
             return Task.FromResult(cached);
 
+        if (GetRefusal() is { } refusal)
+            return Task.FromException<string>(refusal);
+
         var safeId = SanitizeCacheKey(videoId);
         var sharedTask = _inFlight.GetOrAdd(safeId, _ => DownloadInternalAsync(safeId, $"https://music.youtube.com/watch?v={videoId}", onStatus));
         return sharedTask.WaitAsync(ct);
@@ -143,6 +147,9 @@ public sealed class YtDlpStreamResolver
         var cached = TryGetCachedFile(track.Id);
         if (cached is not null)
             return Task.FromResult(cached);
+
+        if (GetRefusal() is { } refusal)
+            return Task.FromException<string>(refusal);
 
         var safeId = SanitizeCacheKey(track.Id);
         var sharedTask = _inFlight.GetOrAdd(safeId, _ => FindAndDownloadAsync(track, safeId, onStatus));
@@ -165,8 +172,8 @@ public sealed class YtDlpStreamResolver
 
     private async Task<IReadOnlyList<Track>> SearchAsync(Track track, Action<string>? onStatus)
     {
-        var ytDlpPath = await EnsureYtDlpAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
-        var (_, stdout, _) = await RunProcessAsync(ytDlpPath,
+        var ytDlpPath = await MediaTools.EnsureYtDlpAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
+        var (exitCode, stdout, _) = await RunProcessAsync(ytDlpPath,
         [
             "--no-warnings",
             "--no-check-certificates",
@@ -175,6 +182,9 @@ public sealed class YtDlpStreamResolver
             "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s",
             $"ytsearch10:{track.Artist} - {track.Title}"
         ], CancellationToken.None).ConfigureAwait(false);
+
+        if (exitCode != 0 && string.IsNullOrWhiteSpace(stdout))
+            throw new InvalidOperationException(NotAnswering);
 
         return stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Split('\t', 4))
@@ -202,7 +212,8 @@ public sealed class YtDlpStreamResolver
         string? cookieFile = null;
         try
         {
-            var ytDlpPath = await EnsureYtDlpAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
+            var ytDlpPath = await MediaTools.EnsureYtDlpAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
+            var jsRuntime = await MediaTools.EnsureJsRuntimeAsync(onStatus, CancellationToken.None).ConfigureAwait(false);
             cookieFile = WriteTempNetscapeCookies();
 
             onStatus?.Invoke("Preparando áudio...");
@@ -217,31 +228,28 @@ public sealed class YtDlpStreamResolver
                 "--no-playlist",
                 "--no-warnings",
                 "--no-check-certificates",
-                "--js-runtimes", "node",
+                "--js-runtimes", jsRuntime,
                 "--remote-components", "ejs:github",
                 "-f", "141/140/bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a][protocol=https]/bestaudio[ext=mp3]/18/best[ext=mp4][acodec!=none]/bestaudio/best",
                 "--print", "after_move:filepath",
-                "-o", outTemplate
+                "-o", outTemplate,
+                ytDlpTarget
             };
 
-            if (cookieFile is not null)
-            {
-                args.Add("--cookies");
-                args.Add(cookieFile);
-            }
+            var (exitCode, stdout, stderr) = await RunProcessAsync(
+                ytDlpPath,
+                cookieFile is null ? args : [.. args, "--cookies", cookieFile],
+                CancellationToken.None).ConfigureAwait(false);
 
-            args.Add(ytDlpTarget);
+            // An expired session can block songs that anyone can hear
+            if (exitCode != 0 && cookieFile is not null)
+                (exitCode, stdout, stderr) = await RunProcessAsync(ytDlpPath, args, CancellationToken.None).ConfigureAwait(false);
 
-            var (exitCode, stdout, stderr) = await RunProcessAsync(ytDlpPath, args, CancellationToken.None).ConfigureAwait(false);
             var downloadedPath = stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim();
 
             if (exitCode != 0 || string.IsNullOrWhiteSpace(downloadedPath) || !File.Exists(downloadedPath))
             {
-                var errLine = stderr
-                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                    .LastOrDefault(l => l.Contains("ERROR:", StringComparison.OrdinalIgnoreCase))
-                    ?? stderr.Trim();
-                throw new InvalidOperationException(string.IsNullOrWhiteSpace(errLine) ? "Falha ao baixar faixa." : errLine);
+                throw new InvalidOperationException(ExplainFailure(stderr));
             }
 
             var ext = Path.GetExtension(downloadedPath).TrimStart('.');
@@ -270,6 +278,37 @@ public sealed class YtDlpStreamResolver
         }
     }
 
+    private const string NotAnswering = "O YouTube não respondeu. Tente de novo daqui a pouco.";
+
+    private Exception? GetRefusal() =>
+        !CanDownload ? new SignInRequiredException()
+        : _pause is { } pause && DateTime.UtcNow < pause.Until ? new InvalidOperationException(pause.Reason)
+        : null;
+
+    private string ExplainFailure(string stderr)
+    {
+        bool Mentions(params string[] signs) => signs.Any(s => stderr.Contains(s, StringComparison.OrdinalIgnoreCase));
+
+        if (Mentions("confirm you’re not a bot", "confirm you're not a bot"))
+        {
+            const string reason = "O YouTube recusou agora. Tente daqui a alguns minutos.";
+            _pause = new Pause(reason, DateTime.UtcNow.AddMinutes(10));
+            return reason;
+        }
+
+        if (Mentions("Failed to resolve", "getaddrinfo", "Connection refused", "timed out", "Network is unreachable", "HTTP Error 5"))
+        {
+            _pause = new Pause(NotAnswering, DateTime.UtcNow.AddSeconds(30));
+            return NotAnswering;
+        }
+
+        var error = stderr
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .LastOrDefault(l => l.Contains("ERROR:", StringComparison.OrdinalIgnoreCase))
+            ?? stderr.Trim();
+        return string.IsNullOrWhiteSpace(error) ? "Falha ao baixar faixa." : error;
+    }
+
     private void EnforceCacheSizeLimit()
     {
         try
@@ -290,33 +329,6 @@ public sealed class YtDlpStreamResolver
             }
         }
         catch { }
-    }
-
-    private async Task<string> EnsureYtDlpAsync(Action<string>? onStatus, CancellationToken ct)
-    {
-        var localBin = Path.Combine(_toolsDir, "yt-dlp.exe");
-        if (File.Exists(localBin))
-            return localBin;
-
-        await _toolLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (File.Exists(localBin))
-                return localBin;
-
-            onStatus?.Invoke("Baixando extrator (1ª vez)...");
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-            http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Aoidos/0.1");
-            var bytes = await http.GetByteArrayAsync(OfficialDownloadUrl, ct).ConfigureAwait(false);
-            var tmp = localBin + ".tmp";
-            await File.WriteAllBytesAsync(tmp, bytes, ct).ConfigureAwait(false);
-            File.Move(tmp, localBin, overwrite: true);
-            return localBin;
-        }
-        finally
-        {
-            _toolLock.Release();
-        }
     }
 
     private string? WriteTempNetscapeCookies()
@@ -345,7 +357,7 @@ public sealed class YtDlpStreamResolver
               .Append(name).Append('\t').Append(value).Append('\n');
         }
 
-        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        PrivateFile.Write(path, Encoding.UTF8.GetBytes(sb.ToString()));
         return path;
     }
 
@@ -376,3 +388,6 @@ public sealed class YtDlpStreamResolver
         return (proc.ExitCode, await stdoutTask.ConfigureAwait(false), await stderrTask.ConfigureAwait(false));
     }
 }
+
+/// <summary>The song would have to come from YouTube and no account is connected.</summary>
+public sealed class SignInRequiredException() : InvalidOperationException("Entre com sua conta do YouTube Music para baixar.");

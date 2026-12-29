@@ -5,14 +5,14 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
+using Aoidos.Core.Services;
 
 namespace Aoidos.Core.YouTube;
 
-public sealed record AccountConnectResult(bool Success, string? AccountName, string? ErrorMessage);
+public sealed record AccountConnectResult(bool Success, string? AccountName, string? ErrorMessage, bool Unreachable = false);
 
 /// <summary>
 /// Real native YouTube Music InnerTube API client (zero Chromium/WebView).
-/// Uses streaming JsonDocument over pooled UTF-8 buffers to eliminate Large Object Heap spikes.
 /// </summary>
 public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 {
@@ -82,7 +82,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         try
         {
-            using var menuDoc = await PostInnerTubeAsync("/youtubei/v1/account/account_menu", new JsonObject(), ct);
+            var menuDoc = await PostInnerTubeAsync("/youtubei/v1/account/account_menu", new JsonObject(), ct);
             var accountName = menuDoc is null ? null : ExtractAccountName(menuDoc.RootElement);
             var isLoggedIn = menuDoc is not null && IsResponseLoggedIn(menuDoc.RootElement);
 
@@ -100,7 +100,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         catch (Exception ex)
         {
             _session = previous;
-            return new AccountConnectResult(false, null, $"Erro ao conectar: {ex.Message}");
+            return new AccountConnectResult(false, null, $"Erro ao conectar: {ex.Message}", Unreachable: true);
         }
     }
 
@@ -112,7 +112,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         var homeTask = PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_home"
-        }, ct);
+        }, ct, Access.AccountIfAny);
         var historyTask = GetHistoryTracksAsync(ct);
         await Task.WhenAll(homeTask, historyTask).ConfigureAwait(false);
 
@@ -121,13 +121,10 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         _homeSeenTitles.Clear();
 
         var shelves = new List<HomeSection>();
-        using (var doc = homeTask.Result)
+        if (homeTask.Result is { } home)
         {
-            if (doc is not null)
-            {
-                shelves = ParseHomeShelves(doc.RootElement);
-                _homeContinuation = ExtractContinuationToken(doc.RootElement);
-            }
+            shelves = ParseHomeShelves(home.RootElement);
+            _homeContinuation = ExtractContinuationToken(home.RootElement);
         }
 
         // The first shelf made mostly of songs ("Ouvir de novo" / "Escolhas rápidas") feeds the quick-pick grid
@@ -142,8 +139,8 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             sections.Add(new HomeSection
             {
                 Id = "yt-quick-picks",
-                Title = "Ouvir novamente",
-                Subtitle = "Direto do seu feed do YouTube Music",
+                Title = IsConnected ? "Ouvir novamente" : "Para começar",
+                Subtitle = IsConnected ? "Direto do seu feed do YouTube Music" : "Em alta no YouTube Music",
                 Layout = HomeSectionLayout.QuickPicksGrid,
                 SourceId = "youtube-music",
                 Tracks = quickPicks
@@ -152,7 +149,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         sections.AddRange(shelves.Where(s => !ReferenceEquals(s, quickShelf)));
 
-        var likedOrTop = await GetMostPlayedAsync(ct).ConfigureAwait(false);
+        var likedOrTop = IsConnected ? await GetMostPlayedAsync(ct).ConfigureAwait(false) : [];
         if (likedOrTop.Count > 0)
         {
             sections.Add(new HomeSection
@@ -180,10 +177,10 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         var token = _homeContinuation;
         _homeExtraPages++;
 
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["continuation"] = token
-        }, ct).ConfigureAwait(false);
+        }, ct, Access.AccountIfAny).ConfigureAwait(false);
 
         if (doc is null)
         {
@@ -267,7 +264,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (_cachedUserPlaylists is not null)
             return _cachedUserPlaylists;
 
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_liked_playlists"
         }, ct);
@@ -317,10 +314,10 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
             ? playlistId
             : $"VL{playlistId}";
 
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = browseId
-        }, ct);
+        }, ct, Access.AccountIfAny);
 
         if (doc is null)
             return null;
@@ -354,10 +351,10 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         while (!string.IsNullOrWhiteSpace(continuation) && pages++ < 15)
         {
-            using var nextDoc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+            var nextDoc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
             {
                 ["continuation"] = continuation
-            }, ct).ConfigureAwait(false);
+            }, ct, Access.AccountIfAny).ConfigureAwait(false);
 
             if (nextDoc is null)
                 break;
@@ -413,7 +410,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
     public async Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default)
     {
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_liked_videos"
         }, ct);
@@ -428,7 +425,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         while (!string.IsNullOrWhiteSpace(continuation) && pages++ < 10)
         {
-            using var nextDoc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+            var nextDoc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
             {
                 ["continuation"] = continuation
             }, ct).ConfigureAwait(false);
@@ -462,7 +459,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (_cachedHistory is not null)
             return _cachedHistory;
 
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
+        var doc = await PostInnerTubeAsync("/youtubei/v1/browse", new JsonObject
         {
             ["browseId"] = "FEmusic_history"
         }, ct);
@@ -477,32 +474,36 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
     /// </summary>
     public async Task<IReadOnlyList<Track>> SearchSongsAsync(string query, CancellationToken ct = default)
     {
-        Task<JsonDocument?> PostAsync(bool useAccount, CancellationToken token) => PostInnerTubeAsync("/youtubei/v1/search", new JsonObject
+        Task<JsonResponse?> PostAsync(Access access, CancellationToken token) => PostInnerTubeAsync("/youtubei/v1/search", new JsonObject
         {
             ["query"] = query,
             ["params"] = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
-        }, token, useAccount);
+        }, token, access);
 
-        JsonDocument? doc = null;
+        JsonResponse? doc = null;
         if (DateTime.UtcNow >= _signedOutSearchPausedUntil)
         {
+            var refused = false;
             try
             {
-                // Someone is waiting for the song to start
+                // Someone is waiting for the song to start, and the account can answer instead when there is one
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                limit.CancelAfter(TimeSpan.FromSeconds(4));
-                doc = await PostAsync(useAccount: false, limit.Token).ConfigureAwait(false);
+                limit.CancelAfter(TimeSpan.FromSeconds(IsConnected ? 4 : 12));
+                doc = await PostAsync(Access.SignedOut, limit.Token).ConfigureAwait(false);
+                refused = doc is null;
             }
             catch (Exception) when (!ct.IsCancellationRequested) { }
 
-            // YouTube refuses signed-out searches for a while when it gets too many; asking again would only prolong it
-            if (doc is null)
+            // YouTube refuses signed-out searches for a while when it gets too many; asking again would only prolong it.
+            // Without an account there is no other way to find songs, so then it is only a short break.
+            if (doc is null && IsConnected)
                 _signedOutSearchPausedUntil = DateTime.UtcNow.AddHours(1);
+            else if (refused)
+                _signedOutSearchPausedUntil = DateTime.UtcNow.AddMinutes(1);
         }
 
-        doc ??= await PostAsync(useAccount: true, ct).ConfigureAwait(false);
-        using (doc)
-            return doc is null ? [] : ExtractTracksFromBrowse(doc.RootElement);
+        doc ??= await PostAsync(Access.AccountOnly, ct).ConfigureAwait(false);
+        return doc is null ? [] : ExtractTracksFromBrowse(doc.RootElement);
     }
 
     public async Task<SearchResult> SearchAsync(string query, CancellationToken ct = default)
@@ -511,10 +512,10 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (string.IsNullOrEmpty(q))
             return new SearchResult(q, null, Array.Empty<Track>(), Array.Empty<Playlist>());
 
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/search", new JsonObject
+        var doc = await PostInnerTubeAsync("/youtubei/v1/search", new JsonObject
         {
             ["query"] = q
-        }, ct);
+        }, ct, Access.AccountIfAny);
 
         if (doc is null)
             return new SearchResult(q, null, Array.Empty<Track>(), Array.Empty<Playlist>());
@@ -577,13 +578,13 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (string.IsNullOrWhiteSpace(seedTrack.Id))
             return Array.Empty<Track>();
 
-        using var doc = await PostInnerTubeAsync("/youtubei/v1/next", new JsonObject
+        var doc = await PostInnerTubeAsync("/youtubei/v1/next", new JsonObject
         {
             ["videoId"] = seedTrack.Id,
             ["playlistId"] = $"RDAMVM{seedTrack.Id}",
             ["enablePersistentPlaylistPanel"] = true,
             ["isAudioOnly"] = true
-        }, ct);
+        }, ct, Access.AccountIfAny);
 
         if (doc is null)
             return Array.Empty<Track>();
@@ -662,10 +663,19 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         return Task.FromResult(true);
     }
 
-    private async Task<JsonDocument?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct, bool useAccount = true)
+    private enum Access
     {
-        var session = useAccount ? _session : null;
-        if (useAccount && session is not { IsValid: true })
+        /// <summary>Private to the account. Signed out, no request is made.</summary>
+        AccountOnly,
+        /// <summary>Public, and personalized when there is an account.</summary>
+        AccountIfAny,
+        SignedOut
+    }
+
+    private async Task<JsonResponse?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct, Access access = Access.AccountOnly)
+    {
+        var session = access != Access.SignedOut && _session is { IsValid: true } ? _session : null;
+        if (access == Access.AccountOnly && session is null)
             return null;
 
         body["context"] = new JsonObject
@@ -714,8 +724,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         if (!response.IsSuccessStatusCode)
             return null;
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+        return await JsonResponse.ReadAsync(response.Content, ct).ConfigureAwait(false);
     }
 
     private static string? ExtractContinuationToken(JsonElement root)

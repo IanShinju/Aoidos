@@ -9,6 +9,8 @@ using Aoidos.Desktop.Views;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -224,10 +226,43 @@ public partial class App : Application
             return;
 
         DisposeMiniPlayer();
+        if (OperatingSystem.IsLinux() && _mainWindow is not null)
+        {
+            // Many Linux desktops have no tray, and the window could not be brought back
+            MinimizeOnLinux(_mainWindow);
+            ArtworkCache.TrimToRecent(10);
+            MemoryTrimmer.ScheduleTrim(600);
+            return;
+        }
+
         _mainWindow?.Hide();
         _mainViewModel?.SetUiVisible(false);
         ArtworkCache.TrimToRecent(10);
         MemoryTrimmer.ScheduleTrim(600);
+    }
+
+    /// <summary>
+    /// Not every desktop tells the app that its window is back, and without that news it would stay frozen.
+    /// Getting the focus or the mouse is just as good a sign, except for the last movements of the click that minimized it.
+    /// </summary>
+    private static void MinimizeOnLinux(Window window)
+    {
+        var previous = window.WindowState;
+        var minimizedAt = Environment.TickCount64;
+        window.WindowState = WindowState.Minimized;
+        window.Activated += OnSignOfLife;
+        window.AddHandler(InputElement.PointerMovedEvent, OnSignOfLife, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        void OnSignOfLife(object? sender, EventArgs e)
+        {
+            if (Environment.TickCount64 - minimizedAt < 1000)
+                return;
+
+            window.Activated -= OnSignOfLife;
+            window.RemoveHandler(InputElement.PointerMovedEvent, OnSignOfLife);
+            if (window.WindowState == WindowState.Minimized)
+                window.WindowState = previous;
+        }
     }
 
     private void DisposeMiniPlayer()

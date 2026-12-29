@@ -34,6 +34,8 @@ public sealed class UserPreferences
     public bool AutoplayRadio { get; set; } = true;
     public bool SavePlayHistory { get; set; } = true;
     public bool AutoFlow { get; set; } = true;
+    public string? AudioOutputId { get; set; } // null follows the system default
+    public string? AudioOutputName { get; set; }
     public bool EnableDiscordRpc { get; set; } = true;
     public string DiscordApplicationId { get; set; } = string.Empty;
     public string DismissedUpdateVersion { get; set; } = string.Empty;

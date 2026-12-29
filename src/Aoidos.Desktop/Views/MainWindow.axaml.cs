@@ -20,8 +20,10 @@ public partial class MainWindow : Window
     private bool _splashStarted;
 
     private static readonly TimeSpan AutoFlowAfter = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CleanUpAfter = TimeSpan.FromSeconds(8);
     private readonly DispatcherTimer _idleTimer;
     private long _lastInputTick = Environment.TickCount64;
+    private long _cleanedAfterInputTick;
     private Point _lastPointer;
     private FlowView? _flow;
     private WindowState _stateBeforeFlow;
@@ -45,7 +47,7 @@ public partial class MainWindow : Window
         AddHandler(PointerPressedEvent, (_, _) => NoteInput(), RoutingStrategies.Tunnel);
         AddHandler(PointerWheelChangedEvent, (_, _) => NoteInput(), RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, _) => NoteInput(), RoutingStrategies.Tunnel);
-        _idleTimer = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => OpenFlowWhenIdle());
+        _idleTimer = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => OnIdleCheck());
         _idleTimer.Start();
     }
 
@@ -210,9 +212,17 @@ public partial class MainWindow : Window
         NoteInput();
     }
 
-    private void OpenFlowWhenIdle()
+    private void OnIdleCheck()
     {
         var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastInputTick);
+
+        // Every screen visited leaves something behind, and Linux does not reclaim it by itself. Once per pause, so it never stutters a scroll.
+        if (OperatingSystem.IsLinux() && idle >= CleanUpAfter && _cleanedAfterInputTick != _lastInputTick)
+        {
+            _cleanedAfterInputTick = _lastInputTick;
+            MemoryTrimmer.ScheduleTrim(0);
+        }
+
         if (idle >= AutoFlowAfter && IsActive
             && _vm is { AutoFlow: true, PlayerBar.IsPlaying: true, IsConnectModalOpen: false, IsEqualizerModalOpen: false })
             OpenFlow(keepScreenOn: false);

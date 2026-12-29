@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Aoidos.Core.Services;
 
 namespace Aoidos.Core.YouTube;
 
@@ -181,7 +182,7 @@ public sealed class LocalSessionStore
     {
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(session);
         var protectedBytes = ProtectBytes(jsonBytes);
-        File.WriteAllBytes(_filePath, protectedBytes);
+        PrivateFile.Write(_filePath, protectedBytes);
     }
 
     public void Clear()

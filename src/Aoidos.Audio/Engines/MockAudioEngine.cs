@@ -26,6 +26,7 @@ public sealed class MockAudioEngine : IAudioEngine
     public double Volume => _volume;
     public bool IsMuted => _isMuted;
     public PlaybackSource? Source => null;
+    public bool FailedToLoad => false;
 
     public TimeSpan Position
     {
@@ -153,6 +154,10 @@ public sealed class MockAudioEngine : IAudioEngine
         if (_volume > 0 && _isMuted)
             _isMuted = false;
     }
+
+    public IReadOnlyList<AudioOutputDevice> GetOutputDevices() => [];
+
+    public Task SetOutputDeviceAsync(string? deviceId) => Task.CompletedTask;
 
     public void SetMuted(bool muted)
     {

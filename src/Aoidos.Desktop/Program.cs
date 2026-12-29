@@ -1,4 +1,5 @@
-﻿using Avalonia;
+﻿using Aoidos.Core.Services;
+using Avalonia;
 
 namespace Aoidos.Desktop;
 
@@ -35,6 +36,8 @@ internal sealed class Program
             ActivateWaitHandle = activateEvent;
         }
 
+        MemoryTrimmer.LimitNativeHeaps();
+
         try
         {
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
@@ -53,6 +56,7 @@ internal sealed class Program
                 RenderingMode = [Win32RenderingMode.Software],
                 CompositionMode = [Win32CompositionMode.RedirectionSurface]
             })
+            .With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] })
             .With(new SkiaOptions { MaxGpuResourceSizeBytes = 0 })
             .WithInterFont()
             .LogToTrace();

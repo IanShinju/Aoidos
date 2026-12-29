@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Aoidos.Core.Services;
 
 namespace Aoidos.Core.Spotify;
 
@@ -11,7 +12,6 @@ public sealed class SpotifyAuthSession
     public string AccessToken { get; set; } = string.Empty;
     public string ClientToken { get; set; } = string.Empty;
     public string RefreshToken { get; set; } = string.Empty;
-    public string SpDcCookie { get; set; } = string.Empty;
     public string UserAgent { get; set; } = string.Empty;
     public DateTimeOffset ExpiresAtUtc { get; set; }
     public string? DisplayName { get; set; }
@@ -20,7 +20,6 @@ public sealed class SpotifyAuthSession
 
     public bool HasTokens =>
         !string.IsNullOrWhiteSpace(AccessToken) ||
-        !string.IsNullOrWhiteSpace(SpDcCookie) ||
         (!string.IsNullOrWhiteSpace(RefreshToken) && !string.IsNullOrWhiteSpace(ClientId));
 
     public bool IsExpired =>
@@ -76,7 +75,7 @@ public sealed class LocalSpotifySessionStore
                 ? ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser)
                 : bytes;
 
-            File.WriteAllBytes(_filePath, protectedBytes);
+            PrivateFile.Write(_filePath, protectedBytes);
         }
         catch { }
     }

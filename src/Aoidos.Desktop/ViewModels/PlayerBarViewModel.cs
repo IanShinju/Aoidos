@@ -1,6 +1,7 @@
 using Aoidos.Audio.Queue;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
+using Aoidos.Core.Services;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -86,6 +87,7 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(SourceLabel))]
     [NotifyPropertyChangedFor(nameof(SourceTooltip))]
     [NotifyPropertyChangedFor(nameof(HasSource))]
+    [NotifyPropertyChangedFor(nameof(ShowSource))]
     [NotifyPropertyChangedFor(nameof(IsFromYouTube))]
     [NotifyPropertyChangedFor(nameof(IsFromAudius))]
     [NotifyPropertyChangedFor(nameof(IsFromLocalFile))]
@@ -93,6 +95,7 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
 
     public string SourceLabel => Source is null ? string.Empty : $"{Source.Name} · {Source.Quality}";
     public bool HasSource => Source is not null;
+    public bool ShowSource => HasSource && string.IsNullOrEmpty(AudioStatusText);
     public bool IsFromYouTube => Source?.SourceId == "youtube-music";
     public bool IsFromAudius => Source?.SourceId == "audius";
     public bool IsFromLocalFile => Source?.SourceId == "local";
@@ -162,17 +165,8 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
     private string _memoryTooltip = "Consumo real de RAM do processo nativo Aoidos";
 
     [ObservableProperty]
-    private string _statusPillTooltip = "Consumo real de RAM do processo nativo Aoidos";
-
-    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSource))]
     private string? _audioStatusText;
-
-    private void RefreshStatusPillTooltip()
-    {
-        StatusPillTooltip = string.IsNullOrWhiteSpace(AudioStatusText)
-            ? MemoryTooltip
-            : $"{AudioStatusText}\n{MemoryTooltip}";
-    }
 
     partial void OnVolumeChanged(double value)
     {
@@ -337,11 +331,17 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             AudioStatusText = status;
-            RefreshStatusPillTooltip();
         });
     }
 
-    private void OnEngineSourceChanged(PlaybackSource? source) => Dispatcher.UIThread.Post(() => Source = source);
+    private void OnEngineSourceChanged(PlaybackSource? source)
+    {
+        Dispatcher.UIThread.Post(() => Source = source);
+
+        // Finding, decoding and drawing a new song leaves a lot behind, and Linux does not reclaim it by itself
+        if (source is not null && OperatingSystem.IsLinux())
+            MemoryTrimmer.ScheduleTrim(5000);
+    }
 
     private void OnQueueChanged()
     {
@@ -367,7 +367,6 @@ public sealed partial class PlayerBarViewModel : ViewModelBase, IDisposable
         var managedMb = GC.GetTotalMemory(forceFullCollection: false) / (1024.0 * 1024.0);
         MemoryUsageLabel = $"{wsMb:F0} MB";
         MemoryTooltip = $"RAM processo (Working Set): {wsMb:F0} MB · Heap .NET: {managedMb:F0} MB";
-        RefreshStatusPillTooltip();
     }
 
     private static string FormatTime(TimeSpan ts) =>

@@ -1,10 +1,10 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Aoidos.Core.Models;
+using Aoidos.Core.Services;
 using Aoidos.Core.Providers;
 
 namespace Aoidos.Core.Spotify;
@@ -16,6 +16,8 @@ public sealed record SpotifyConnectResult(bool Success, string? DisplayName, str
 /// Uses Spotify's first-party Pathfinder v2 GraphQL API (api-partner.spotify.com/pathfinder/v2/query)
 /// with live-captured persisted query hashes + client-token (zero 429 rate-limits, zero Client ID),
 /// plus zero-login public playlist/album import via Spotify Embed metadata.
+/// Spotify is only consulted when the user asks: <see cref="SyncAsync"/> copies the library to this PC,
+/// and everything else reads that copy, so nothing here depends on the sign-in still being valid.
 /// </summary>
 public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDisposable
 {
@@ -27,13 +29,17 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
     private const string FallbackLikedTracksHash = "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240";
     private const string FallbackHomeHash = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b";
 
+    private const string PlaylistIdPrefix = "sp:pl:";
+
     private static readonly string[] PaletteStarts = ["#1E362A", "#22332F", "#1E2E2B", "#26362E", "#21312A"];
     private static readonly string[] PaletteEnds = ["#0E1411", "#0E1414", "#0D1312", "#0F1512", "#0E1311"];
     private static readonly string[] PaletteAccents = ["#6BBF8E", "#7FA89B", "#88C9A1", "#78B898", "#6EB88D"];
 
     private readonly LocalSpotifySessionStore _sessionStore = new();
     private readonly HttpClient _http;
-    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+    private readonly SpotifyLibraryStore _library = new();
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private CancellationTokenSource _connection = new();
 
     private SpotifyAuthSession? _session;
     private IReadOnlyList<Playlist>? _cachedPlaylists;
@@ -56,6 +62,8 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
 
         _session = _sessionStore.Load();
+        if (_session is not null)
+            LastSyncedAt = _library.LoadInfo()?.SyncedAt;
     }
 
     public string ProviderId => "spotify";
@@ -68,48 +76,134 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
     public string AccountDisplayName => string.IsNullOrWhiteSpace(_session?.DisplayName) ? "Spotify" : _session!.DisplayName!;
     public string? SavedClientId => _session?.ClientId;
 
-    public async Task<SpotifyConnectResult> ReloadSavedSessionAsync(CancellationToken ct = default)
+    /// <summary>When the lists on this PC were read from Spotify, or null if that never happened.</summary>
+    public DateTimeOffset? LastSyncedAt { get; private set; }
+
+    /// <summary>Picks up what the sign-in window just saved.</summary>
+    public SpotifyConnectResult ReloadSavedSession()
     {
         var loaded = _sessionStore.Load();
-        if (loaded is null || !loaded.HasTokens)
-            return new SpotifyConnectResult(false, null, "Nenhuma sessão do Spotify foi encontrada.");
-
-        _session = loaded;
-        ClearCaches();
-
-        var token = await EnsureAccessTokenAsync(ct).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(token))
+        if (loaded is not { IsExpired: false })
             return new SpotifyConnectResult(false, null, "Não foi possível validar a sessão do Spotify.");
 
+        _session = loaded;
         return new SpotifyConnectResult(true, AccountDisplayName, null);
     }
 
-    public async Task ValidateSavedSessionOnStartupAsync(CancellationToken ct = default)
-    {
-        if (_session is null || !_session.HasTokens)
-            return;
+    /// <summary>
+    /// True when the last sign-in is still good and there is something left to read from it: a sync that was interrupted,
+    /// or an account connected by a version of the app that did not keep the lists.
+    /// </summary>
+    public bool CanResumeSync => _session is { IsExpired: false } && _library.LoadInfo() is not { HasAllPlaylists: true };
 
-        // If session is missing Pathfinder variables/hashes (from older version), silently refresh once
-        if (_session.IsWebSession &&
-            (_session.IsExpired || _session.OperationHashes.Count == 0 || !_session.OperationVariables.ContainsKey("home")))
+    /// <summary>Copies playlists, liked songs and recommendations to this PC. Returns false, keeping the previous copy, if Spotify did not answer.</summary>
+    public async Task<bool> SyncAsync(CancellationToken ct = default)
+    {
+        await _syncGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            if (await TryRunSilentSpotifyRefreshHelperAsync(ct).ConfigureAwait(false))
-            {
-                var reloaded = _sessionStore.Load();
-                if (reloaded is { HasTokens: true })
-                    _session = reloaded;
-            }
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _connection.Token);
+            var token = linked.Token;
+
+            var playlistsTask = FetchUserPlaylistsAsync(token);
+            var likedTask = FetchLikedTracksAsync(token);
+            var homeTask = FetchHomeRecommendationsAsync(token);
+            await Task.WhenAll(playlistsTask, likedTask, homeTask).ConfigureAwait(false);
+
+            if (playlistsTask.Result is not { } playlists)
+                return false;
+
+            _library.SavePlaylists(playlists, token);
+            if (likedTask.Result is { } liked)
+                _library.SaveLiked(liked, token);
+            if (homeTask.Result is { } home)
+                _library.SaveHome(home, token);
+
+            var info = new SpotifySyncInfo(DateTimeOffset.UtcNow, HasAllPlaylists: false);
+            _library.SaveInfo(info, token);
+            LastSyncedAt = info.SyncedAt;
+            ClearCaches();
+            return true;
         }
-        else
+        catch (Exception) when (!ct.IsCancellationRequested)
         {
-            await EnsureAccessTokenAsync(ct).ConfigureAwait(false);
+            return false;
+        }
+        finally
+        {
+            _syncGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Copies the songs of every playlist, which takes longer than the lists themselves. Meant to follow <see cref="SyncAsync"/>
+    /// while the app is already in use. Reports how many of them are done.
+    /// </summary>
+    public async Task SyncPlaylistTracksAsync(IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
+    {
+        const int parallelRequests = 3;
+        const int maxFailures = 5; // Spotify is refusing: insisting would not help
+
+        await _syncGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _connection.Token);
+            if (_library.LoadInfo() is not { } info)
+                return;
+
+            // The user's own playlists first, then the ones Spotify recommends
+            var recommended = (_library.LoadHome()?.Sections ?? []).SelectMany(s => s.Cards).Select(c => c.Playlist);
+            var ids = (_library.LoadPlaylists() ?? []).Concat(recommended)
+                .Where(p => p is { IsLikedCollection: false } && p.Id.StartsWith(PlaylistIdPrefix, StringComparison.OrdinalIgnoreCase))
+                .Select(p => p!.Id[PlaylistIdPrefix.Length..])
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            int done = 0, failures = 0;
+            progress?.Report((0, ids.Count));
+            await Parallel.ForEachAsync(ids, new ParallelOptions { MaxDegreeOfParallelism = parallelRequests, CancellationToken = linked.Token }, async (id, token) =>
+            {
+                if (Volatile.Read(ref failures) >= maxFailures)
+                    return;
+
+                Playlist? playlist = null;
+                try
+                {
+                    playlist = await FetchPathfinderPlaylistAsync(id, token).ConfigureAwait(false);
+                }
+                catch (Exception) when (!token.IsCancellationRequested) { }
+
+                if (playlist is not null)
+                    _library.SavePlaylist(id, playlist, token);
+                else
+                    Interlocked.Increment(ref failures);
+                progress?.Report((Interlocked.Increment(ref done), ids.Count));
+            }).ConfigureAwait(false);
+
+            if (failures >= maxFailures)
+                return;
+
+            _library.KeepOnly(ids, linked.Token);
+            _library.SaveInfo(info with { HasAllPlaylists = true }, linked.Token);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Offline or disconnected halfway: the playlists already copied stay, and the others are read when opened
+        }
+        finally
+        {
+            _syncGate.Release();
         }
     }
 
     public void Disconnect()
     {
+        _connection.Cancel();
+        _connection = new CancellationTokenSource();
         _session = null;
         _sessionStore.Clear();
+        _library.Clear();
+        LastSyncedAt = null;
         ClearCaches();
     }
 
@@ -126,12 +220,8 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         if (!IsConnected)
             return Array.Empty<HomeSection>();
 
-        var playlistsTask = GetUserPlaylistsAsync(ct);
-        var homeTask = FetchHomeRecommendationsAsync(ct);
-        await Task.WhenAll(playlistsTask, homeTask).ConfigureAwait(false);
-
-        var userPlaylists = playlistsTask.Result;
-        var (homeSections, homeTracks) = homeTask.Result;
+        var userPlaylists = await GetUserPlaylistsAsync(ct).ConfigureAwait(false);
+        var (homeSections, homeTracks) = _library.LoadHome() ?? new SpotifyHome([], []);
 
         // Ensure we always have rich Spotify tracks for QuickPicks & MostPlayed in the Unified Hub
         var quickTracks = new List<Track>(homeTracks);
@@ -150,7 +240,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         // If still empty (e.g. brand new liked list), sample top tracks from user's first Spotify playlist!
         if (quickTracks.Count < 4)
         {
-            var firstPl = userPlaylists.FirstOrDefault(p => !p.IsLikedCollection && p.Id.StartsWith("sp:pl:", StringComparison.OrdinalIgnoreCase));
+            var firstPl = userPlaylists.FirstOrDefault(p => !p.IsLikedCollection && p.Id.StartsWith(PlaylistIdPrefix, StringComparison.OrdinalIgnoreCase));
             if (firstPl is not null)
             {
                 var fullPl = await GetPlaylistByIdAsync(firstPl.Id, ct).ConfigureAwait(false);
@@ -204,41 +294,44 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         return sections.Where(s => s.HasContent).ToList();
     }
 
-    public async Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<Playlist>> GetUserPlaylistsAsync(CancellationToken ct = default)
     {
         if (!IsConnected)
-            return Array.Empty<Playlist>();
+            return Task.FromResult<IReadOnlyList<Playlist>>([]);
 
-        if (_cachedPlaylists is not null)
-            return _cachedPlaylists;
+        _cachedPlaylists ??= _library.LoadPlaylists();
+        return Task.FromResult(_cachedPlaylists ?? []);
+    }
 
-        var list = new List<Playlist>();
-        var varsJson = """{"filters":[],"order":null,"textFilter":"","features":["LIKED_SONGS","YOUR_EPISODES_V2","PRERELEASES","EVENTS"],"limit":50,"offset":0,"flatten":false,"expandedFolders":[],"folderUri":null,"includeFoldersWhenFlattening":true}""";
+    private async Task<IReadOnlyList<Playlist>?> FetchUserPlaylistsAsync(CancellationToken ct)
+    {
+        const int pageSize = 50;
+        const int maxPlaylists = 500;
 
-        using var doc = await PostPathfinderAsync("libraryV3", varsJson, FallbackLibraryHash, ct).ConfigureAwait(false);
-        if (doc is not null &&
-            TryGetPath(doc.RootElement, "data", "me", "libraryV3", out var libPage) &&
-            libPage.TryGetProperty("items", out var items) &&
-            items.ValueKind == JsonValueKind.Array)
+        var list = new List<Playlist> { CreateLikedCollectionPlaylist() };
+        int totalCount = int.MaxValue;
+
+        for (int offset = 0; offset < Math.Min(totalCount, maxPlaylists); offset += pageSize)
         {
+            var varsJson = $$"""{"filters":[],"order":null,"textFilter":"","features":["LIKED_SONGS","YOUR_EPISODES_V2","PRERELEASES","EVENTS"],"limit":{{pageSize}},"offset":{{offset}},"flatten":false,"expandedFolders":[],"folderUri":null,"includeFoldersWhenFlattening":true}""";
+
+            var doc = await PostPathfinderAsync("libraryV3", varsJson, FallbackLibraryHash, ct).ConfigureAwait(false);
+            if (doc is null ||
+                !TryGetPath(doc.RootElement, "data", "me", "libraryV3", out var libPage) ||
+                !libPage.TryGetProperty("items", out var items) ||
+                items.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            totalCount = libPage.TryGetProperty("totalCount", out var total) && total.ValueKind == JsonValueKind.Number ? total.GetInt32() : 0;
             foreach (var entry in items.EnumerateArray())
             {
-                if (!entry.TryGetProperty("item", out var itemObj) || itemObj.ValueKind != JsonValueKind.Object)
-                    continue;
-
-                var typeName = itemObj.TryGetProperty("__typename", out var tn) ? tn.GetString() : null;
-                if (typeName == "PseudoPlaylistResponseWrapper")
+                if (!entry.TryGetProperty("item", out var itemObj) || itemObj.ValueKind != JsonValueKind.Object ||
+                    !itemObj.TryGetProperty("__typename", out var typeName) || typeName.GetString() != "PlaylistResponseWrapper")
                 {
-                    var uri = itemObj.TryGetProperty("_uri", out var uEl) ? uEl.GetString() ?? "" : "";
-                    if (uri.Contains("collection", StringComparison.OrdinalIgnoreCase))
-                    {
-                        list.Insert(0, CreateLikedCollectionPlaylist());
-                    }
                     continue;
                 }
-
-                if (typeName != "PlaylistResponseWrapper")
-                    continue;
 
                 var pl = ParsePathfinderPlaylistWrapper(itemObj);
                 if (pl is not null && list.All(x => !x.Id.Equals(pl.Id, StringComparison.OrdinalIgnoreCase)))
@@ -246,10 +339,6 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
             }
         }
 
-        if (list.All(p => !p.IsLikedCollection))
-            list.Insert(0, CreateLikedCollectionPlaylist());
-
-        _cachedPlaylists = list;
         return list;
     }
 
@@ -276,15 +365,17 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         }
 
         var isAlbum = playlistId.StartsWith("sp:alb:", StringComparison.OrdinalIgnoreCase);
-        var rawId = playlistId.StartsWith("sp:pl:", StringComparison.OrdinalIgnoreCase)
-            ? playlistId[6..]
+        var rawId = playlistId.StartsWith(PlaylistIdPrefix, StringComparison.OrdinalIgnoreCase)
+            ? playlistId[PlaylistIdPrefix.Length..]
             : (isAlbum ? playlistId[7..] : playlistId);
 
         if (IsConnected && !isAlbum)
         {
-            var pfPl = await FetchPathfinderPlaylistAsync(rawId, ct).ConfigureAwait(false);
-            if (pfPl is not null)
-                return pfPl;
+            if (_library.LoadPlaylist(rawId) is { } saved)
+                return saved;
+
+            if (await FetchPathfinderPlaylistAsync(rawId, ct).ConfigureAwait(false) is { } live)
+                return live;
         }
 
         return await FetchPublicEmbedAsync(isAlbum ? "album" : "playlist", rawId, ct).ConfigureAwait(false);
@@ -302,14 +393,17 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         return _cachedTopTracks ?? Array.Empty<Track>();
     }
 
-    public async Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken ct = default)
     {
         if (!IsConnected)
-            return Array.Empty<Track>();
+            return Task.FromResult<IReadOnlyList<Track>>([]);
 
-        if (_cachedLiked is { Count: > 0 })
-            return _cachedLiked;
+        _cachedLiked ??= _library.LoadLiked();
+        return Task.FromResult(_cachedLiked ?? []);
+    }
 
+    private async Task<IReadOnlyList<Track>?> FetchLikedTracksAsync(CancellationToken ct)
+    {
         const int pageSize = 50;
         const int maxTracks = 2000;
 
@@ -320,14 +414,14 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         for (int offset = 0; offset < Math.Min(totalCount, maxTracks); offset += pageSize)
         {
             var varsJson = JsonSerializer.Serialize(new { offset, limit = pageSize });
-            using var doc = await PostPathfinderAsync("fetchLibraryTracks", varsJson, FallbackLikedTracksHash, ct).ConfigureAwait(false);
+            var doc = await PostPathfinderAsync("fetchLibraryTracks", varsJson, FallbackLikedTracksHash, ct).ConfigureAwait(false);
             if (doc is null ||
                 !TryGetPath(doc.RootElement, "data", "me", "library", out var library) ||
                 !library.TryGetProperty("tracks", out var page) ||
                 !page.TryGetProperty("items", out var items) ||
                 items.ValueKind != JsonValueKind.Array)
             {
-                return list; // not cached, so the next call tries again
+                return null;
             }
 
             if (page.TryGetProperty("totalCount", out var total) && total.ValueKind == JsonValueKind.Number)
@@ -353,7 +447,6 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
             }
         }
 
-        _cachedLiked = list;
         return list;
     }
 
@@ -377,14 +470,14 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         var q = query.Trim();
 
         // Filter local Spotify cache instantaneously (zero 429 risk)
-        var pls = _cachedPlaylists ?? await GetUserPlaylistsAsync(ct).ConfigureAwait(false);
+        var pls = await GetUserPlaylistsAsync(ct).ConfigureAwait(false);
         var matchedPlaylists = pls
             .Where(p => p.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                         p.Subtitle.Contains(q, StringComparison.OrdinalIgnoreCase))
             .Take(8)
             .ToList();
 
-        var trackPool = (_cachedLiked ?? Array.Empty<Track>())
+        var trackPool = (await GetLikedTracksAsync(ct).ConfigureAwait(false))
             .Concat(_cachedHistory ?? Array.Empty<Track>())
             .Concat(_cachedTopTracks ?? Array.Empty<Track>());
 
@@ -421,7 +514,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
 
         Playlist? imported = null;
         if (IsConnected && kind == "playlist")
-            imported = await FetchPathfinderPlaylistAsync(id, ct).ConfigureAwait(false);
+            imported = await FetchPathfinderPlaylistAsync(id, ct).ConfigureAwait(false) ?? _library.LoadPlaylist(id);
 
         imported ??= await FetchPublicEmbedAsync(kind == "album" ? "album" : "playlist", id, ct).ConfigureAwait(false);
         if (imported is null)
@@ -445,19 +538,16 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         };
     }
 
-    private async Task<(List<HomeSection> Sections, List<Track> Tracks)> FetchHomeRecommendationsAsync(CancellationToken ct)
+    private async Task<SpotifyHome?> FetchHomeRecommendationsAsync(CancellationToken ct)
     {
-        if (_session is null)
-            return ([], []);
-
         // Use exact captured variables for `home` (includes homeEndUserIntegration required by Spotify GraphQL)
-        if (!_session.OperationVariables.TryGetValue("home", out var homeVars) || string.IsNullOrWhiteSpace(homeVars))
-            return ([], []);
+        if (_session is null || !_session.OperationVariables.TryGetValue("home", out var homeVars) || string.IsNullOrWhiteSpace(homeVars))
+            return null;
 
-        using var doc = await PostPathfinderAsync("home", homeVars, FallbackHomeHash, ct).ConfigureAwait(false);
+        var doc = await PostPathfinderAsync("home", homeVars, FallbackHomeHash, ct).ConfigureAwait(false);
         return doc is null
-            ? ([], [])
-            : (ParseHomeSections(doc.RootElement), ExtractPathfinderTracksAnywhere(doc.RootElement, "Spotify"));
+            ? null
+            : new SpotifyHome(ParseHomeSections(doc.RootElement), ExtractPathfinderTracksAnywhere(doc.RootElement, "Spotify"));
     }
 
     /// <summary>
@@ -553,9 +643,9 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
                 enableWatchFeedEntrypoint = false
             });
 
-            using var doc = await PostPathfinderAsync("fetchPlaylist", varsJson, FallbackFetchPlaylistHash, ct).ConfigureAwait(false);
+            var doc = await PostPathfinderAsync("fetchPlaylist", varsJson, FallbackFetchPlaylistHash, ct).ConfigureAwait(false);
             if (doc is null || !TryGetPath(doc.RootElement, "data", "playlistV2", out var plObj))
-                break;
+                return null; // half a playlist must not replace a whole one
 
             if (offset == 0)
             {
@@ -613,17 +703,17 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
         };
     }
 
-    private async Task<JsonDocument?> PostPathfinderAsync(
+    private async Task<JsonResponse?> PostPathfinderAsync(
         string operationName,
         string variablesJson,
         string? fallbackHash,
         CancellationToken ct)
     {
-        var token = await EnsureAccessTokenAsync(ct).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(token) || _session is null)
+        // Once it expires, only the user can get a new one, through the sign-in window
+        if (_session is not { IsExpired: false } session)
             return null;
 
-        var hash = _session.OperationHashes.TryGetValue(operationName, out var captured) && !string.IsNullOrWhiteSpace(captured)
+        var hash = session.OperationHashes.TryGetValue(operationName, out var captured) && !string.IsNullOrWhiteSpace(captured)
             ? captured
             : fallbackHash;
 
@@ -639,117 +729,22 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
 
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         req.Headers.TryAddWithoutValidation("Accept", "application/json");
         req.Headers.TryAddWithoutValidation("Accept-Language", "pt-BR");
         req.Headers.TryAddWithoutValidation("App-Platform", "WebPlayer");
         req.Headers.TryAddWithoutValidation("Origin", "https://open.spotify.com");
         req.Headers.TryAddWithoutValidation("Referer", "https://open.spotify.com/");
-        if (!string.IsNullOrWhiteSpace(_session.UserAgent))
-            req.Headers.TryAddWithoutValidation("User-Agent", _session.UserAgent);
-        if (!string.IsNullOrWhiteSpace(_session.ClientToken))
-            req.Headers.TryAddWithoutValidation("client-token", _session.ClientToken);
+        if (!string.IsNullOrWhiteSpace(session.UserAgent))
+            req.Headers.TryAddWithoutValidation("User-Agent", session.UserAgent);
+        if (!string.IsNullOrWhiteSpace(session.ClientToken))
+            req.Headers.TryAddWithoutValidation("client-token", session.ClientToken);
 
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
             return null;
 
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-    }
-
-    private async Task<string?> EnsureAccessTokenAsync(CancellationToken ct)
-    {
-        if (_session is null || !_session.HasTokens)
-            return null;
-
-        if (!_session.IsExpired && !string.IsNullOrWhiteSpace(_session.ClientToken))
-            return _session.AccessToken;
-
-        await _tokenLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_session is null)
-                return null;
-            if (!_session.IsExpired && !string.IsNullOrWhiteSpace(_session.ClientToken))
-                return _session.AccessToken;
-
-            if (await TryRunSilentSpotifyRefreshHelperAsync(ct).ConfigureAwait(false))
-            {
-                var reloaded = _sessionStore.Load();
-                if (reloaded is { HasTokens: true })
-                {
-                    _session = reloaded;
-                    return _session.AccessToken;
-                }
-            }
-
-            return string.IsNullOrWhiteSpace(_session.AccessToken) ? null : _session.AccessToken;
-        }
-        catch
-        {
-            return null;
-        }
-        finally
-        {
-            _tokenLock.Release();
-        }
-    }
-
-    private static async Task<bool> TryRunSilentSpotifyRefreshHelperAsync(CancellationToken ct)
-    {
-        if (!OperatingSystem.IsWindows())
-            return false;
-
-        try
-        {
-            var helperPath = FindAuthHelperPath();
-            if (helperPath is null)
-                return false;
-
-            using var proc = Process.Start(new ProcessStartInfo
-            {
-                FileName = helperPath,
-                Arguments = "--spotify-refresh",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
-            if (proc is null)
-                return false;
-
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(18));
-            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
-            return proc.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static string? FindAuthHelperPath()
-    {
-        var direct = Path.Combine(AppContext.BaseDirectory, "Aoidos.AuthHelper.exe");
-        if (File.Exists(direct))
-            return direct;
-
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var srcDir = Path.Combine(dir.FullName, "src", "Aoidos.AuthHelper", "bin");
-            if (Directory.Exists(srcDir))
-            {
-                var found = Directory
-                    .EnumerateFiles(srcDir, "Aoidos.AuthHelper.exe", SearchOption.AllDirectories)
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .FirstOrDefault();
-                if (found is not null)
-                    return found;
-            }
-            dir = dir.Parent;
-        }
-        return null;
+        return await JsonResponse.ReadAsync(resp.Content, ct).ConfigureAwait(false);
     }
 
     private static Playlist CreateLikedCollectionPlaylist() => new()
@@ -1163,6 +1158,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
     public void Dispose()
     {
         _http.Dispose();
-        _tokenLock.Dispose();
+        _connection.Cancel();
+        _syncGate.Dispose();
     }
 }

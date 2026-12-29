@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Aoidos.Audio.Dsp;
+using Aoidos.Audio.Output;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
 using Aoidos.Core.Providers;
@@ -8,7 +9,7 @@ using NAudio.Wave;
 namespace Aoidos.Audio.Engines;
 
 /// <summary>
-/// Thread-safe native Windows audio engine with persistent local disk caching and automatic background preloading.
+/// Thread-safe audio engine with persistent local disk caching and automatic background preloading.
 /// Cached tracks start in 0ms with zero network or yt-dlp overhead.
 /// Verifies real PCM sample readability before playing (guards against broken/DASH containers).
 /// </summary>
@@ -29,10 +30,11 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     private readonly object _sync = new();
 
     private CancellationTokenSource? _loadCts;
-    private MediaFoundationReader? _reader;
+    private WaveStream? _reader;
     private EqualizerSampleProvider? _eqProvider;
     private EqualizerSettings _eqSettings = new();
-    private WaveOutEvent? _waveOut;
+    private IWavePlayer? _output;
+    private string? _outputDeviceId;
     private System.Timers.Timer? _positionTimer;
     private readonly ConcurrentDictionary<string, float> _gains = new();
     private bool _usingMock;
@@ -61,6 +63,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     public double Volume => _volume;
     public bool IsMuted => _isMuted;
     public PlaybackSource? Source { get; private set; }
+    public bool FailedToLoad { get; private set; }
 
     public TimeSpan Duration
     {
@@ -185,11 +188,11 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         {
             _loadCts = cts;
             _isLoading = true;
+            FailedToLoad = false;
         }
 
         var isInstant = !string.IsNullOrEmpty(track.LocalFilePath) || FindCachedFile(track) is not null;
-        if (!isInstant)
-            StatusChanged?.Invoke("Carregando áudio...");
+        StatusChanged?.Invoke(isInstant || !_resolver.CanDownload ? null : "Carregando áudio...");
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, cts.Token);
         await Task.Run(() => LoadAndPlayOnWorkerAsync(track, linked.Token), linked.Token).ConfigureAwait(false);
@@ -204,20 +207,20 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         }
 
         bool needsStream = false;
+        bool needsOutput = false;
         lock (_sync)
         {
             if (_isLoading)
                 return;
 
-            if (_waveOut is not null && _reader is not null)
+            if (_output is not null && _reader is not null)
             {
-                if (_waveOut.PlaybackState != PlaybackState.Playing)
-                {
-                    _manualStop = false;
-                    _waveOut.Play();
-                    _isPlaying = true;
-                    StartTimerLocked();
-                }
+                if (_output.PlaybackState != PlaybackState.Playing)
+                    StartOutputLocked(_output);
+            }
+            else if (_reader is not null)
+            {
+                needsOutput = true; // the song ended or its device was unplugged
             }
             else if (CurrentTrack is not null)
             {
@@ -231,7 +234,108 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             return;
         }
 
+        if (needsOutput && !await Task.Run(() => TryReopenOutput(play: true), ct))
+            return;
+
         PlaybackStateChanged?.Invoke(true);
+    }
+
+    public IReadOnlyList<AudioOutputDevice> GetOutputDevices() => AudioOutput.List();
+
+    /// <summary>Moves the current song to the new device without restarting it.</summary>
+    public Task SetOutputDeviceAsync(string? deviceId) => Task.Run(() =>
+    {
+        IWavePlayer? oldOutput;
+        bool wasPlaying;
+        lock (_sync)
+        {
+            if (_outputDeviceId == deviceId)
+                return;
+
+            _outputDeviceId = deviceId;
+            oldOutput = _output;
+            wasPlaying = _isPlaying;
+            if (oldOutput is null || _reader is null)
+                return;
+
+            _output = null;
+        }
+
+        CloseOutput(oldOutput);
+        if (!TryReopenOutput(wasPlaying) && wasPlaying)
+            PlaybackStateChanged?.Invoke(false);
+    });
+
+    private bool TryReopenOutput(bool play)
+    {
+        lock (_sync)
+        {
+            if (_disposed || _output is not null || _reader is null || _eqProvider is null)
+                return _output is not null;
+
+            try
+            {
+                if (_reader.TotalTime > TimeSpan.Zero && _reader.CurrentTime >= _reader.TotalTime - TimeSpan.FromMilliseconds(300))
+                    _reader.CurrentTime = TimeSpan.Zero;
+
+                _output = CreateOutput(_eqProvider);
+                if (play)
+                    StartOutputLocked(_output);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _isPlaying = false;
+                StopTimerLocked();
+                StatusChanged?.Invoke(ex.Message);
+                return false;
+            }
+        }
+    }
+
+    private IWavePlayer CreateOutput(ISampleProvider source)
+    {
+        var output = AudioOutput.Create(_outputDeviceId);
+        try
+        {
+            output.Init(source);
+            output.Volume = _isMuted ? 0f : (float)_volume;
+            output.PlaybackStopped += OnPlaybackStopped;
+            return output;
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
+    }
+
+    private void StartOutputLocked(IWavePlayer output)
+    {
+        _manualStop = false;
+        output.Play();
+        _isPlaying = true;
+        StartTimerLocked();
+    }
+
+    /// <summary>Returns once the output no longer reads the song, so the same song can go on in another output.</summary>
+    private void CloseOutput(IWavePlayer output)
+    {
+        output.PlaybackStopped -= OnPlaybackStopped;
+        using var stopped = new ManualResetEventSlim();
+        EventHandler<StoppedEventArgs> onStopped = (_, _) => stopped.Set();
+        output.PlaybackStopped += onStopped;
+        try
+        {
+            var wasRunning = output.PlaybackState != PlaybackState.Stopped;
+            output.Stop();
+            if (wasRunning)
+                stopped.Wait(TimeSpan.FromMilliseconds(600));
+        }
+        catch { }
+
+        output.PlaybackStopped -= onStopped;
+        output.Dispose();
     }
 
     public async Task PauseAsync(CancellationToken ct = default)
@@ -246,8 +350,8 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         lock (_sync)
         {
             _manualStop = true;
-            if (_waveOut is not null && _waveOut.PlaybackState == PlaybackState.Playing)
-                _waveOut.Pause();
+            if (_output is not null && _output.PlaybackState == PlaybackState.Playing)
+                _output.Pause();
 
             _isPlaying = false;
             StopTimerLocked();
@@ -315,18 +419,21 @@ public sealed class YouTubeAudioEngine : IAudioEngine
 
     private async Task LoadAndPlayOnWorkerAsync(Track track, CancellationToken ct)
     {
+        // Without an account nothing comes from YouTube, and the app does not talk about it
+        Action<string>? onStatus = _resolver.CanDownload ? msg => StatusChanged?.Invoke(msg) : null;
         try
         {
-            var (localFile, versionTitle) = await ResolveAudioFileWithRedundancyAsync(track, msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
+            var (localFile, versionTitle) = await ResolveAudioFileWithRedundancyAsync(track, onStatus, ct).ConfigureAwait(false);
             if (ct.IsCancellationRequested)
                 return;
 
+            await AudioFile.PrepareAsync(msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
             var reader = OpenAndVerifyReaderWithHeal(localFile, out var failureDetail);
             if (reader is null && string.IsNullOrEmpty(track.LocalFilePath))
             {
                 _resolver.InvalidateCache(track.Id);
                 _resolver.InvalidateFile(localFile);
-                (localFile, versionTitle) = await ResolveAudioFileWithRedundancyAsync(track, msg => StatusChanged?.Invoke(msg), ct).ConfigureAwait(false);
+                (localFile, versionTitle) = await ResolveAudioFileWithRedundancyAsync(track, onStatus, ct).ConfigureAwait(false);
                 reader = OpenAndVerifyReaderWithHeal(localFile, out failureDetail);
             }
 
@@ -363,7 +470,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 var detail = string.IsNullOrWhiteSpace(failureDetail)
                     ? (string.IsNullOrWhiteSpace(ext) ? string.Empty : $" ({ext})")
                     : $" ({(string.IsNullOrWhiteSpace(ext) ? string.Empty : ext + " · ")}{failureDetail})";
-                throw new InvalidDataException($"Formato de áudio não suportado pelo Windows Media Foundation{detail}.");
+                throw new InvalidDataException($"Não foi possível abrir este formato de áudio{detail}.");
             }
 
             if (ct.IsCancellationRequested)
@@ -379,30 +486,33 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 eqProvider = new EqualizerSampleProvider(reader.ToSampleProvider(), _eqSettings, gain);
             }
 
-            var waveOut = new WaveOutEvent { DesiredLatency = 140 };
-            waveOut.Init(eqProvider);
-            waveOut.Volume = _isMuted ? 0f : (float)_volume;
-            waveOut.PlaybackStopped += OnWaveOutPlaybackStopped;
+            IWavePlayer output;
+            try
+            {
+                output = CreateOutput(eqProvider);
+            }
+            catch
+            {
+                reader.Dispose();
+                throw;
+            }
 
             lock (_sync)
             {
                 if (_disposed || ct.IsCancellationRequested)
                 {
-                    waveOut.PlaybackStopped -= OnWaveOutPlaybackStopped;
-                    waveOut.Dispose();
+                    output.PlaybackStopped -= OnPlaybackStopped;
+                    output.Dispose();
                     reader.Dispose();
                     _isLoading = false;
                     return;
                 }
 
-                _manualStop = false;
                 _reader = reader;
                 _eqProvider = eqProvider;
-                _waveOut = waveOut;
+                _output = output;
                 _isLoading = false;
-                _isPlaying = true;
-                waveOut.Play();
-                StartTimerLocked();
+                StartOutputLocked(output);
             }
 
             StatusChanged?.Invoke(null);
@@ -416,7 +526,8 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         }
         catch (Exception ex)
         {
-            ClearLoadingWithStatus($"Áudio: {ex.Message}");
+            FailedToLoad = true;
+            ClearLoadingWithStatus(ex is SignInRequiredException ? null : ex.Message);
             PlaybackStateChanged?.Invoke(false);
         }
     }
@@ -491,7 +602,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                     return new ResolvedAudio(await DownloadDirectStreamToCacheAsync(track, match.DirectStreamUrl, ct).ConfigureAwait(false), match.VersionTitle);
             }
 
-            // Direct yt-dlp search fallback (works even without YT login!)
+            // Direct yt-dlp search fallback
             return new ResolvedAudio(await _resolver.GetOrDownloadByQueryAsync(track, onStatus, ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException)
@@ -538,7 +649,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         return dest;
     }
 
-    private MediaFoundationReader? OpenAndVerifyReaderWithHeal(string filePath, out string? failureDetail)
+    private WaveStream? OpenAndVerifyReaderWithHeal(string filePath, out string? failureDetail)
     {
         // Self-heal cached YouTube DASH M4A/MP4 files whose edts/elst box triggers the
         // Windows Media Foundation immediate-EOF bug (including files cached before this fix).
@@ -555,9 +666,9 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         return OpenAndVerifyReader(filePath, out failureDetail);
     }
 
-    private static MediaFoundationReader? OpenAndVerifyReader(string filePath, out string? failureDetail)
+    private static WaveStream? OpenAndVerifyReader(string filePath, out string? failureDetail)
     {
-        MediaFoundationReader? reader = null;
+        WaveStream? reader = null;
         try
         {
             reader = AudioFile.Open(filePath);
@@ -604,6 +715,7 @@ public sealed class YouTubeAudioEngine : IAudioEngine
                 var (file, _) = await ResolveAudioFileWithRedundancyAsync(track, onStatus: null, ct).ConfigureAwait(false);
 
                 // Validate cached file silently so only playable tracks stay in cache
+                await AudioFile.PrepareAsync(onStatus: null, ct).ConfigureAwait(false);
                 using var check = OpenAndVerifyReaderWithHeal(file, out _);
                 if (check is null && string.IsNullOrEmpty(track.LocalFilePath))
                 {
@@ -638,19 +750,27 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         StatusChanged?.Invoke(message);
     }
 
-    private void OnWaveOutPlaybackStopped(object? sender, StoppedEventArgs e)
+    private void OnPlaybackStopped(object? sender, StoppedEventArgs e)
     {
         bool shouldTriggerEnded;
         lock (_sync)
         {
-            if (_manualStop || _disposed)
+            if (_disposed || !ReferenceEquals(sender, _output))
+                return;
+
+            // A stopped output cannot go on, so the next play opens another one
+            var finished = _output!;
+            _output = null;
+            ThreadPool.QueueUserWorkItem(_ => finished.Dispose());
+
+            if (_manualStop)
                 return;
 
             var wasPlaying = _isPlaying;
             _isPlaying = false;
             StopTimerLocked();
 
-            // Natural EOF: WaveOut stopped while playing with no manual stop/pause and no error
+            // Natural EOF: the output stopped while playing with no manual stop/pause and no error
             shouldTriggerEnded = wasPlaying && e.Exception is null;
         }
 
@@ -666,8 +786,8 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     private void CancelAndStopCurrent()
     {
         CancellationTokenSource? ctsToCancel;
-        WaveOutEvent? oldOut;
-        MediaFoundationReader? oldReader;
+        IWavePlayer? oldOutput;
+        WaveStream? oldReader;
 
         lock (_sync)
         {
@@ -679,8 +799,8 @@ public sealed class YouTubeAudioEngine : IAudioEngine
             _isPlaying = false;
             StopTimerLocked();
 
-            oldOut = _waveOut;
-            _waveOut = null;
+            oldOutput = _output;
+            _output = null;
 
             oldReader = _reader;
             _reader = null;
@@ -690,11 +810,11 @@ public sealed class YouTubeAudioEngine : IAudioEngine
         try { ctsToCancel?.Cancel(); } catch { }
         ctsToCancel?.Dispose();
 
-        if (oldOut is not null)
+        if (oldOutput is not null)
         {
-            oldOut.PlaybackStopped -= OnWaveOutPlaybackStopped;
-            try { oldOut.Stop(); } catch { }
-            oldOut.Dispose();
+            oldOutput.PlaybackStopped -= OnPlaybackStopped;
+            try { oldOutput.Stop(); } catch { }
+            oldOutput.Dispose();
         }
 
         oldReader?.Dispose();
@@ -704,8 +824,8 @@ public sealed class YouTubeAudioEngine : IAudioEngine
     {
         lock (_sync)
         {
-            if (_waveOut is not null)
-                _waveOut.Volume = _isMuted ? 0f : (float)_volume;
+            if (_output is not null)
+                _output.Volume = _isMuted ? 0f : (float)_volume;
         }
     }
 

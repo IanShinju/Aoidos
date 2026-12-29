@@ -38,6 +38,7 @@ Modern desktop music apps either force you into a browser tab or bundle an entir
 - **Collapsible navigation:** text-only sidebar when expanded, pure icon rail when collapsed.
 - **Instant local audio cache & preloading:** played and upcoming tracks are cached locally so replays and next tracks start in ~40 ms with zero redundant network calls.
 - **Pluggable music sources:** connect the source you use today (starting with 1-click YouTube Music sign-in) without tying the app's identity to any single provider.
+- **Accounts:** a connected YouTube Music account is required to download and play songs, including the ones in your Spotify playlists (Spotify only supplies your playlists and liked songs). Without an account you can still search and play your own local files.
 
 ---
 
@@ -83,7 +84,7 @@ Typical Windows 11 footprint while playing a single track on YouTube Music (Aoid
 | **Runtime & Language** | C# / .NET 8 (LTS) | Fast, modern, cross-platform foundation |
 | **Native UI** | Avalonia UI (Skia GPU) | Silky native rendering — zero Electron, zero embedded browser |
 | **Music Providers** | Pluggable Provider Core | Decoupled catalog layer (YouTube Music InnerTube first; local & free sources next) |
-| **Disposable Auth Helper** | Ephemeral `Aoidos.AuthHelper` | Runs *only* during 1-click sign-in, encrypts session locally (DPAPI), and exits immediately |
+| **Disposable Auth Helper** | Ephemeral `Aoidos.AuthHelper` | Runs *only* during 1-click sign-in, stores the session locally (encrypted with DPAPI), and exits immediately |
 | **Audio Playback** | Windows Media Foundation (`NAudio`) + on-demand `yt-dlp` | Native audio-only decoding with persistent local disk cache & background preloader |
 | **Synced Lyrics** | [LRCLIB](https://lrclib.net) | Free, open real-time line-by-line synced lyrics |
 
@@ -125,5 +126,5 @@ Pass `-CreateDesktopShortcut` to also create an **Aoidos** shortcut on your Desk
 
 ## Privacy & Disclaimer
 
-- **Local-first credentials:** Aoidos communicates directly from your machine to your chosen music provider. Session tokens are encrypted locally (Windows DPAPI) and are never sent to any third-party backend.
+- **Local-first credentials:** Aoidos communicates directly from your machine to your chosen music provider. Session tokens stay on your computer (encrypted with DPAPI on Windows, readable only by your user on Linux and macOS) and are never sent to any third-party backend.
 - **Independent open-source project:** Aoidos is an independent project with no affiliation, endorsement, or sponsorship from Google LLC, YouTube, or any other streaming platform. All trademarks belong to their respective owners.

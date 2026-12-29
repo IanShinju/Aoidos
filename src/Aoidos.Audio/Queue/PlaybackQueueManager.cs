@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Aoidos.Core.Interfaces;
 using Aoidos.Core.Models;
 
@@ -380,11 +381,19 @@ public sealed class PlaybackQueueManager : IDisposable
         }
     }
 
+    private const int MaxSkips = 10;
+    private static readonly TimeSpan MaxSilence = TimeSpan.FromSeconds(30);
+
     private async void OnTrackEnded()
     {
         try
         {
             await NextAsync();
+
+            // One song that will not play must not end the music. When YouTube is out, this reaches the ones already on this PC.
+            var searching = Stopwatch.StartNew();
+            for (int skips = 0; _engine.FailedToLoad && skips < MaxSkips && searching.Elapsed < MaxSilence; skips++)
+                await NextAsync();
         }
         catch
         {
