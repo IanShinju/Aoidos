@@ -504,6 +504,28 @@ public sealed partial class MusicProviderRouter : IYtMusicClient, IDisposable
         }
     }
 
+    /// <summary>Takes the Spotify part of the home feed from the copy on this PC, without asking YouTube for the rest again.</summary>
+    public async Task ReloadSpotifyHomeAsync(CancellationToken ct = default)
+    {
+        await _homeGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var sections = await TryFetchHomeAsync(Spotify, null, ct).ConfigureAwait(false);
+            lock (_homeLock)
+            {
+                if (!HasRecommendations(sections))
+                    return;
+
+                _spotifyHome = sections;
+                _homeCache.Save(SpotifyId, _spotifyHome);
+            }
+        }
+        finally
+        {
+            _homeGate.Release();
+        }
+    }
+
     /// <summary>Loads one more page of YouTube Music sections and returns the whole feed with them at the end.</summary>
     public async Task<IReadOnlyList<HomeSection>> GetMoreHomeSectionsAsync(CancellationToken ct = default)
     {

@@ -314,7 +314,7 @@
                       Padding="12,0"
                       FontSize="12"
                       Content="Atualizar"
-                      ToolTip.Tip="Abre o Spotify por alguns segundos para ler suas listas de novo"
+                      ToolTip.Tip="Abre o Spotify por alguns segundos para ler suas listas. Na hora seguinte, elas se atualizam sozinhas."
                       Command="{Binding ConnectSpotifyCommand}"
                       IsVisible="{Binding IsSpotifyConnected}" />
               <Button Classes="text-link"

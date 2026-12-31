@@ -30,6 +30,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _topPlayedLoaded;
     private int _topPlayedVersion;
     private bool _libraryLoaded;
+    private readonly CancellationTokenSource _lifetime = new();
 
     public MainWindowViewModel(
         MusicProviderRouter router,
@@ -433,7 +434,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             await _router.YouTube.ValidateSavedSessionOnStartupAsync();
             await ReloadAllCatalogAsync(autoStartQueue: false);
-            _ = ResumeSpotifySyncAsync();
+            _ = KeepSpotifyUpdatedAsync();
         }
         finally
         {
@@ -716,8 +717,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void ToggleSpotifyConnectForm() => _ = ConnectSpotifyAsync();
 
     /// <summary>
-    /// Opens the Spotify window, reads the library and closes it. The same button updates the lists later on:
-    /// nothing is read from Spotify unless the user asks for it here.
+    /// Opens the Spotify window, reads the library and closes it. The same button updates the lists later on.
+    /// The sign-in lasts about an hour, during which <see cref="KeepSpotifyUpdatedAsync"/> needs no window.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanConnectSpotify))]
     private async Task ConnectSpotifyAsync()
@@ -789,6 +790,63 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             IsConnecting = false;
         }
+    }
+
+    private async Task KeepSpotifyUpdatedAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(4));
+        var step = ResumeSpotifySyncAsync;
+        do
+        {
+            try
+            {
+                await step();
+            }
+            catch (Exception)
+            {
+                // The lists stay as they were, and the next turn tries again
+            }
+
+            step = RefreshSpotifyIfDueAsync;
+        }
+        while (await NextTickAsync(timer));
+
+        async Task<bool> NextTickAsync(PeriodicTimer t)
+        {
+            try
+            {
+                return await t.WaitForNextTickAsync(_lifetime.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return false; // the app is closing
+            }
+        }
+    }
+
+    /// <summary>Only the sidebar changes at once. The home page picks it up on the next visit, so nothing moves under the pointer.</summary>
+    private async Task RefreshSpotifyIfDueAsync()
+    {
+        if (!CanConnectSpotify || !_router.Spotify.IsRefreshDue(DateTimeOffset.UtcNow))
+            return;
+
+        IsSpotifySyncing = true;
+        try
+        {
+            if (!await _router.Spotify.RefreshAsync(_lifetime.Token))
+                return;
+
+            await _router.ReloadSpotifyHomeAsync(_lifetime.Token);
+            await RefreshSidebarPlaylistsAsync();
+            _libraryLoaded = false;
+        }
+        finally
+        {
+            IsSpotifySyncing = false;
+            SyncAccountLabels();
+        }
+
+        await SyncSpotifyTracksAsync();
     }
 
     private bool CanConnectSpotify => !IsConnecting && !IsSpotifySyncing;
@@ -1257,6 +1315,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        _lifetime.Cancel();
         _engine.TrackChanged -= OnEngineTrackChanged;
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
         _playHistoryRecorder.Dispose();

@@ -16,8 +16,8 @@ public sealed record SpotifyConnectResult(bool Success, string? DisplayName, str
 /// Uses Spotify's first-party Pathfinder v2 GraphQL API (api-partner.spotify.com/pathfinder/v2/query)
 /// with live-captured persisted query hashes + client-token (zero 429 rate-limits, zero Client ID),
 /// plus zero-login public playlist/album import via Spotify Embed metadata.
-/// Spotify is only consulted when the user asks: <see cref="SyncAsync"/> copies the library to this PC,
-/// and everything else reads that copy, so nothing here depends on the sign-in still being valid.
+/// <see cref="SyncAsync"/> copies the library to this PC and everything else reads that copy, so nothing here depends
+/// on the sign-in still being valid. While it is, about an hour, <see cref="RefreshAsync"/> keeps the copy up to date.
 /// </summary>
 public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDisposable
 {
@@ -31,6 +31,10 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
 
     private const string PlaylistIdPrefix = "sp:pl:";
 
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan LastRefreshBeforeExpiry = TimeSpan.FromMinutes(12);
+    private const int MaxFailedRefreshes = 3;
+
     private static readonly string[] PaletteStarts = ["#1E362A", "#22332F", "#1E2E2B", "#26362E", "#21312A"];
     private static readonly string[] PaletteEnds = ["#0E1411", "#0E1414", "#0D1312", "#0F1512", "#0E1311"];
     private static readonly string[] PaletteAccents = ["#6BBF8E", "#7FA89B", "#88C9A1", "#78B898", "#6EB88D"];
@@ -42,6 +46,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
     private CancellationTokenSource _connection = new();
 
     private SpotifyAuthSession? _session;
+    private int _failedRefreshes;
     private IReadOnlyList<Playlist>? _cachedPlaylists;
     private IReadOnlyList<Track>? _cachedTopTracks;
     private IReadOnlyList<Track>? _cachedHistory;
@@ -87,6 +92,7 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
             return new SpotifyConnectResult(false, null, "Não foi possível validar a sessão do Spotify.");
 
         _session = loaded;
+        _failedRefreshes = 0;
         return new SpotifyConnectResult(true, AccountDisplayName, null);
     }
 
@@ -95,6 +101,29 @@ public sealed partial class SpotifyMusicProvider : IMusicSourceProvider, IDispos
     /// or an account connected by a version of the app that did not keep the lists.
     /// </summary>
     public bool CanResumeSync => _session is { IsExpired: false } && _library.LoadInfo() is not { HasAllPlaylists: true };
+
+    /// <summary>
+    /// True when the copy on this PC is getting old, or the sign-in is about to expire and this is the last chance to read
+    /// what changed. False once it has expired, or when Spotify keeps refusing: only the sign-in window solves either.
+    /// </summary>
+    public bool IsRefreshDue(DateTimeOffset now)
+    {
+        if (_session is not { IsWebSession: true } session || LastSyncedAt is not { } syncedAt || _failedRefreshes >= MaxFailedRefreshes)
+            return false;
+
+        var remaining = session.ExpiresAtUtc.AddMinutes(-2) - now;
+        var age = now - syncedAt;
+        return remaining > TimeSpan.Zero &&
+            (age >= RefreshInterval || (remaining <= LastRefreshBeforeExpiry && age >= LastRefreshBeforeExpiry));
+    }
+
+    /// <summary>The same as <see cref="SyncAsync"/>, but not asked for by the user, so it gives up if Spotify keeps refusing.</summary>
+    public async Task<bool> RefreshAsync(CancellationToken ct = default)
+    {
+        var isDone = await SyncAsync(ct).ConfigureAwait(false);
+        _failedRefreshes = isDone ? 0 : _failedRefreshes + 1;
+        return isDone;
+    }
 
     /// <summary>Copies playlists, liked songs and recommendations to this PC. Returns false, keeping the previous copy, if Spotify did not answer.</summary>
     public async Task<bool> SyncAsync(CancellationToken ct = default)
