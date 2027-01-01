@@ -288,6 +288,8 @@ public sealed class YtDlpStreamResolver
             _inFlight.TryRemove(safeId, out _);
             if (cookieFile is not null)
             {
+                // Persist rotated session cookies (e.g. __Secure-1PSIDTS / SIDCC) that yt-dlp wrote back
+                SyncRotatedNetscapeCookiesBack(cookieFile);
                 try { File.Delete(cookieFile); } catch { }
             }
         }
@@ -374,6 +376,69 @@ public sealed class YtDlpStreamResolver
 
         PrivateFile.Write(path, Encoding.UTF8.GetBytes(sb.ToString()));
         return path;
+    }
+
+    private void SyncRotatedNetscapeCookiesBack(string cookieFilePath)
+    {
+        try
+        {
+            if (!File.Exists(cookieFilePath))
+                return;
+
+            var session = _sessionStore.Load();
+            if (session is null || !session.IsValid)
+                return;
+
+            var map = session.ParseCookies();
+            var changed = false;
+            var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            foreach (var rawLine in File.ReadLines(cookieFilePath))
+            {
+                if (string.IsNullOrWhiteSpace(rawLine))
+                    continue;
+
+                var line = rawLine.StartsWith("#HttpOnly_", StringComparison.OrdinalIgnoreCase)
+                    ? rawLine["#HttpOnly_".Length..]
+                    : rawLine;
+                if (line.StartsWith('#'))
+                    continue;
+
+                var cols = line.Split('\t');
+                if (cols.Length < 7)
+                    continue;
+
+                var domain = cols[0];
+                if (!domain.Contains("youtube.com", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (long.TryParse(cols[4], out var exp) && exp > 0 && exp <= nowUnix)
+                    continue;
+
+                var name = cols[5].Trim();
+                var value = cols[6].Trim();
+                if (string.IsNullOrEmpty(name) ||
+                    string.IsNullOrEmpty(value) ||
+                    value.Equals("deleted", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!map.TryGetValue(name, out var existing) || existing != value)
+                {
+                    map[name] = value;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                session.CookieHeader = string.Join("; ", map.Select(kv => $"{kv.Key}={kv.Value}"));
+                session.SavedAt = DateTimeOffset.UtcNow;
+                _sessionStore.Save(session);
+            }
+        }
+        catch { }
     }
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(

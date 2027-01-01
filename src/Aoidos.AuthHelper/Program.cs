@@ -14,6 +14,13 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        if (args.Any(a => a.Equals("--youtube-refresh", StringComparison.OrdinalIgnoreCase)))
+        {
+            using var form = new YouTubeSignInForm(silentRefresh: true);
+            Application.Run(form);
+            return form.SignedInSuccessfully ? 0 : 1;
+        }
+
         if (args.Any(a => a.Equals("--spotify", StringComparison.OrdinalIgnoreCase)))
         {
             using var form = new SpotifySignInForm();
@@ -36,25 +43,47 @@ internal sealed class YouTubeSignInForm : Form
 {
     private const string LoginUrl =
         "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fmusic.youtube.com%2F&hl=pt-BR";
+    private const string MusicHomeUrl = "https://music.youtube.com/";
 
+    private readonly bool _silentRefresh;
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
     private readonly Label _statusLabel;
     private readonly System.Windows.Forms.Timer _cookiePollTimer;
+    private readonly System.Windows.Forms.Timer? _silentTimeoutTimer;
     private bool _capturing;
+    private bool _triedPassiveLoginFallback;
+    private int _failedSilentChecks;
 
     public bool SignedInSuccessfully { get; private set; }
 
-    public YouTubeSignInForm()
+    public YouTubeSignInForm(bool silentRefresh = false)
     {
+        _silentRefresh = silentRefresh;
         Text = "Aoidos — Entrar com Google";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Width = 500;
-        Height = 660;
-        StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(12, 14, 17);
         ForeColor = Color.FromArgb(228, 231, 236);
-        FormBorderStyle = FormBorderStyle.Sizable;
-        MinimumSize = new Size(420, 520);
+
+        if (silentRefresh)
+        {
+            ShowInTaskbar = false;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
+            Size = new Size(320, 240);
+            Opacity = 0;
+
+            _silentTimeoutTimer = new System.Windows.Forms.Timer { Interval = 16000 };
+            _silentTimeoutTimer.Tick += (_, _) => Close();
+        }
+        else
+        {
+            Width = 500;
+            Height = 660;
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MinimumSize = new Size(420, 520);
+        }
 
         var header = new Panel
         {
@@ -77,7 +106,7 @@ internal sealed class YouTubeSignInForm : Form
         Controls.Add(_webView);
         Controls.Add(header);
 
-        _cookiePollTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _cookiePollTimer = new System.Windows.Forms.Timer { Interval = 900 };
         _cookiePollTimer.Tick += async (_, _) => await TryCaptureSessionAsync();
 
         Load += OnFormLoadAsync;
@@ -101,16 +130,20 @@ internal sealed class YouTubeSignInForm : Form
             _webView.CoreWebView2.NavigationCompleted += async (_, _) => await TryCaptureSessionAsync();
             _webView.CoreWebView2.SourceChanged += async (_, _) => await TryCaptureSessionAsync();
 
-            _webView.CoreWebView2.Navigate(LoginUrl);
+            _webView.CoreWebView2.Navigate(_silentRefresh ? MusicHomeUrl : LoginUrl);
             _cookiePollTimer.Start();
+            _silentTimeoutTimer?.Start();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                $"Não foi possível abrir o login do Windows (WebView2).\n\nDetalhes: {ex.Message}",
-                "Aoidos — Login",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
+            if (!_silentRefresh)
+            {
+                MessageBox.Show(
+                    $"Não foi possível abrir o login do Windows (WebView2).\n\nDetalhes: {ex.Message}",
+                    "Aoidos — Login",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
             Close();
         }
     }
@@ -122,24 +155,44 @@ internal sealed class YouTubeSignInForm : Form
 
         var currentUrl = _webView.CoreWebView2.Source ?? string.Empty;
         if (!currentUrl.StartsWith("https://music.youtube.com", StringComparison.OrdinalIgnoreCase))
+        {
+            // During silent refresh, if Google redirected us to an interactive sign-in screen, bail out cleanly
+            if (_silentRefresh &&
+                _triedPassiveLoginFallback &&
+                currentUrl.Contains("accounts.google.com/v3/signin", StringComparison.OrdinalIgnoreCase))
+            {
+                Close();
+            }
             return;
+        }
 
         _capturing = true;
         try
         {
             var cookies = await _webView.CoreWebView2.CookieManager.GetCookiesAsync("https://music.youtube.com");
-            var hasAuthCookie = cookies.Any(c =>
-                c.Name.Equals("SAPISID", StringComparison.OrdinalIgnoreCase) ||
-                c.Name.Equals("__Secure-3PAPISID", StringComparison.OrdinalIgnoreCase));
+            var cookieMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in cookies)
+            {
+                if (!string.IsNullOrEmpty(c.Name) && !string.IsNullOrEmpty(c.Value))
+                    cookieMap[c.Name] = c.Value;
+            }
 
+            var hasAuthCookie = cookieMap.ContainsKey("SAPISID") || cookieMap.ContainsKey("__Secure-3PAPISID");
             if (!hasAuthCookie)
+            {
+                if (_silentRefresh && !_triedPassiveLoginFallback && ++_failedSilentChecks >= 3)
+                {
+                    _triedPassiveLoginFallback = true;
+                    _webView.CoreWebView2.Navigate(LoginUrl);
+                }
                 return;
+            }
 
             var ua = _webView.CoreWebView2.Settings.UserAgent;
             if (string.IsNullOrWhiteSpace(ua))
                 ua = YouTubeAuthSession.DefaultUserAgent;
 
-            var cookieHeader = string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"));
+            var cookieHeader = string.Join("; ", cookieMap.Select(kv => $"{kv.Key}={kv.Value}"));
             var session = new YouTubeAuthSession
             {
                 CookieHeader = cookieHeader,
@@ -150,19 +203,31 @@ internal sealed class YouTubeSignInForm : Form
             if (!session.IsValid)
                 return;
 
-            _statusLabel.Text = "Validando sessão...";
-            _statusLabel.ForeColor = Color.FromArgb(127, 168, 155);
+            if (!_silentRefresh)
+            {
+                _statusLabel.Text = "Validando sessão...";
+                _statusLabel.ForeColor = Color.FromArgb(127, 168, 155);
+            }
 
             var store = new LocalSessionStore();
             using var verifier = new YtMusicInnerTubeClient(session, store);
             var verify = await verifier.VerifyAndConnectAsync(session);
             if (!verify.Success)
+            {
+                // Google's background RotateCookies may need a passive ServiceLogin roundtrip to renew PSIDTS
+                if (_silentRefresh && !_triedPassiveLoginFallback && ++_failedSilentChecks >= 3)
+                {
+                    _triedPassiveLoginFallback = true;
+                    _webView.CoreWebView2.Navigate(LoginUrl);
+                }
                 return;
+            }
 
             store.Save(session);
 
             SignedInSuccessfully = true;
             _cookiePollTimer.Stop();
+            _silentTimeoutTimer?.Stop();
             Close();
         }
         catch
@@ -179,6 +244,8 @@ internal sealed class YouTubeSignInForm : Form
     {
         _cookiePollTimer.Stop();
         _cookiePollTimer.Dispose();
+        _silentTimeoutTimer?.Stop();
+        _silentTimeoutTimer?.Dispose();
         _webView.Dispose();
     }
 }

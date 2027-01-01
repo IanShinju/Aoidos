@@ -27,7 +27,10 @@ public sealed class AdaptiveYtMusicClient : IYtMusicClient, IDisposable
         : (SessionExpiredOnStartup ? "Reconectar YouTube" : "Fontes · Conectar");
 
     /// <summary>
-    /// Verifies any saved session at startup so expired sessions never silently show logged-out charts.
+    /// Verifies any saved session at startup.
+    /// If Google rotated short-lived __Secure-1PSIDTS/__Secure-3PSIDTS cookies while the app was closed or PC rebooted,
+    /// transparently runs Aoidos.AuthHelper.exe --youtube-refresh off-screen against the persistent AuthProfile
+    /// so the user never has to manually reconnect. Transient offline/unreachable states keep the saved session intact.
     /// </summary>
     public async Task<bool> ValidateSavedSessionOnStartupAsync(CancellationToken ct = default)
     {
@@ -35,18 +38,44 @@ public sealed class AdaptiveYtMusicClient : IYtMusicClient, IDisposable
         if (saved is null || !saved.IsValid)
             return false;
 
-        var check = await _liveClient.VerifyAndConnectAsync(saved, ct);
+        var check = await _liveClient.VerifyAndConnectAsync(saved, ct).ConfigureAwait(false);
         if (check.Success)
         {
             SessionExpiredOnStartup = false;
             return true;
         }
 
-        // YouTube being down says nothing about the account, so it stays connected
+        // Right after PC reboot, Wi-Fi/DNS may still be waking up — retry once before giving up, and keep session if offline
         if (check.Unreachable)
-            return false;
+        {
+            try { await Task.Delay(2500, ct).ConfigureAwait(false); } catch { }
+            check = await _liveClient.VerifyAndConnectAsync(saved, ct).ConfigureAwait(false);
+            if (check.Success)
+            {
+                SessionExpiredOnStartup = false;
+                return true;
+            }
 
-        // Session was rotated/expired by Google — fall back cleanly instead of showing logged-out charts
+            if (check.Unreachable)
+                return false;
+        }
+
+        // Google rotated PSIDTS/SIDCC cookies — silently renew via AuthHelper using the persistent AuthProfile
+        if (await AuthHelperRunner.RunSilentAsync("--youtube-refresh", TimeSpan.FromSeconds(18), ct).ConfigureAwait(false))
+        {
+            var refreshed = _sessionStore.Load();
+            if (refreshed is { IsValid: true })
+            {
+                var recheck = await _liveClient.VerifyAndConnectAsync(refreshed, ct).ConfigureAwait(false);
+                if (recheck.Success)
+                {
+                    SessionExpiredOnStartup = false;
+                    return true;
+                }
+            }
+        }
+
+        // Persistent profile is genuinely signed out — fall back cleanly instead of showing logged-out charts
         SessionExpiredOnStartup = true;
         _liveClient.SetSession(null);
         return false;

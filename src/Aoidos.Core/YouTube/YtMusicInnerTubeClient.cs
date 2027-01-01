@@ -82,7 +82,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
 
         try
         {
-            var menuDoc = await PostInnerTubeAsync("/youtubei/v1/account/account_menu", new JsonObject(), ct);
+            var menuDoc = await PostInnerTubeAsync("/youtubei/v1/account/account_menu", new JsonObject(), ct, allowCookiePersist: false);
             var accountName = menuDoc is null ? null : ExtractAccountName(menuDoc.RootElement);
             var isLoggedIn = menuDoc is not null && IsResponseLoggedIn(menuDoc.RootElement);
 
@@ -678,7 +678,7 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         SignedOut
     }
 
-    private async Task<JsonResponse?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct, Access access = Access.AccountOnly)
+    private async Task<JsonResponse?> PostInnerTubeAsync(string endpoint, JsonObject body, CancellationToken ct, Access access = Access.AccountOnly, bool allowCookiePersist = true)
     {
         var session = access != Access.SignedOut && _session is { IsValid: true } ? _session : null;
         if (access == Access.AccountOnly && session is null)
@@ -722,7 +722,11 @@ public sealed partial class YtMusicInnerTubeClient : IYtMusicClient, IDisposable
         }
 
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (session is not null && response.Headers.TryGetValues("Set-Cookie", out var setCookies) && session.MergeSetCookies(setCookies))
+        if (allowCookiePersist &&
+            response.IsSuccessStatusCode &&
+            session is not null &&
+            response.Headers.TryGetValues("Set-Cookie", out var setCookies) &&
+            session.MergeSetCookies(setCookies))
         {
             _sessionStore?.Save(session);
         }

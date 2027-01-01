@@ -16,7 +16,7 @@ public sealed class YouTubeAuthSession
     public string? AuthUserIndex { get; set; } = "0";
     public DateTimeOffset SavedAt { get; set; } = DateTimeOffset.UtcNow;
 
-    public bool IsValid => !string.IsNullOrWhiteSpace(CookieHeader) && TryGetCookie("SAPISID", out _) || TryGetCookie("__Secure-3PAPISID", out _);
+    public bool IsValid => !string.IsNullOrWhiteSpace(CookieHeader) && (TryGetCookie("SAPISID", out _) || TryGetCookie("__Secure-3PAPISID", out _));
 
     public Dictionary<string, string> ParseCookies()
     {
@@ -56,6 +56,13 @@ public sealed class YouTubeAuthSession
 
         foreach (var header in setCookieHeaders)
         {
+            // Ignore explicit cookie deletions (Max-Age=0 / expires=1970) so failed checks never strip auth cookies
+            if (header.Contains("Max-Age=0", StringComparison.OrdinalIgnoreCase) ||
+                header.Contains("1970", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             var firstSegment = header.Split(';', 2)[0].Trim();
             var eqIdx = firstSegment.IndexOf('=');
             if (eqIdx <= 0)
@@ -63,8 +70,12 @@ public sealed class YouTubeAuthSession
 
             var name = firstSegment[..eqIdx].Trim();
             var val = firstSegment[(eqIdx + 1)..].Trim();
-            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(val))
+            if (string.IsNullOrEmpty(name) ||
+                string.IsNullOrEmpty(val) ||
+                val.Equals("deleted", StringComparison.OrdinalIgnoreCase))
+            {
                 continue;
+            }
 
             if (!map.TryGetValue(name, out var existing) || existing != val)
             {
@@ -149,6 +160,7 @@ public sealed class YouTubeAuthSession
 
 public sealed class LocalSessionStore
 {
+    private static readonly object FileLock = new();
     private readonly string _filePath;
 
     public LocalSessionStore()
@@ -162,33 +174,44 @@ public sealed class LocalSessionStore
 
     public YouTubeAuthSession? Load()
     {
-        try
+        lock (FileLock)
         {
-            if (!File.Exists(_filePath))
-                return null;
+            try
+            {
+                if (!File.Exists(_filePath))
+                    return null;
 
-            var bytes = File.ReadAllBytes(_filePath);
-            var jsonBytes = UnprotectBytes(bytes);
-            var session = JsonSerializer.Deserialize<YouTubeAuthSession>(jsonBytes);
-            return session is { IsValid: true } ? session : null;
-        }
-        catch
-        {
-            return null;
+                var bytes = File.ReadAllBytes(_filePath);
+                var jsonBytes = UnprotectBytes(bytes);
+                var session = JsonSerializer.Deserialize<YouTubeAuthSession>(jsonBytes);
+                return session is { IsValid: true } ? session : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 
     public void Save(YouTubeAuthSession session)
     {
-        var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(session);
-        var protectedBytes = ProtectBytes(jsonBytes);
-        PrivateFile.Write(_filePath, protectedBytes);
+        lock (FileLock)
+        {
+            var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(session);
+            var protectedBytes = ProtectBytes(jsonBytes);
+            var tmpPath = _filePath + ".tmp";
+            PrivateFile.Write(tmpPath, protectedBytes);
+            File.Move(tmpPath, _filePath, overwrite: true);
+        }
     }
 
     public void Clear()
     {
-        if (File.Exists(_filePath))
-            File.Delete(_filePath);
+        lock (FileLock)
+        {
+            if (File.Exists(_filePath))
+                File.Delete(_filePath);
+        }
     }
 
     private static byte[] ProtectBytes(byte[] plain) =>
